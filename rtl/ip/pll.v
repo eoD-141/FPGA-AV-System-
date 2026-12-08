@@ -12,14 +12,19 @@
 //   the IP Catalog ALTPLL wizard writes (input 20 000 ps, NORMAL mode).
 //   Regenerating it from the IP Catalog under the name "pll" gives the same
 //   block.
-//   DRAM_CLK_PHASE_PS: the module card asks for the phase shift used in
-//   Terasic's DE10-Lite SDRAM demonstration. That value could not be checked
-//   while writing this file, so it is a parameter: copy it from the demo's PLL
-//   before using the SDRAM. Nothing else in the design depends on c3.
+//   DRAM_CLK_PHASE_PS = -3000 ps (DRAM_CLK leads clk_sdram by 3 ns at 100 MHz).
+//   Source: Intel's University Program "System and SDRAM Clocks for DE-series
+//   Boards" IP, as shipped with Quartus Prime 25.1std, for MAX 10 / DE10-Lite:
+//   ip/altera/university_program/clocks/altera_up_altpll/altera_up_altpll_hw.tcl
+//   lines 333-340 (MAX 10: outclk0 = outclk1 = 50 MHz x 2 / 1 = 100 MHz,
+//   PHASE_SHIFT -3000), applied to clk1 (the sdram_clk output) in
+//   .../altera_up_altpll/hdl/altera_up_altpll.v line 149; clk0 (system/
+//   controller clock) has phase 0. Same frequency as here, so no conversion.
+//   It has not yet been checked against Terasic's own DE10-Lite SDRAM demo.
 // Simulation (SIMULATION defined): ideal clocks with the same frequencies.
 // ============================================================================
 module pll #(
-    parameter DRAM_CLK_PHASE_PS = "0"
+    parameter DRAM_CLK_PHASE_PS = "-3000"
 ) (
     input  wire inclk0,      // MAX10_CLK1_50
     input  wire areset,      // Active high
