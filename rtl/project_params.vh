@@ -120,3 +120,9 @@ localparam [31:0] CRC_RESIDUE  = 32'hDEBB20E3;  // Register value after data + c
 localparam        LINE_PERIOD_CLKS = 13_889;    // Used by Andrew's line_scheduler
 localparam        NUM_FRAME_BUFS   = 3;         // Triple buffering in frame_buffer_rx
 localparam        SDRAM_CLK_HZ     = 100_000_000; // SDRAM controller clock (PLL output c2)
+
+// ---- Monitoring (Mahmoud's perf_monitor and stats_display; added with Eyad) ----
+localparam        PERF_WINDOW_CLKS = 1_024_000;   // Throughput window: bytes >> 8 = Mbps x 10
+localparam        LAT_SAMPLES_LOG2 = 8;           // Latency average over 2^8 = 256 frames
+localparam [10:0] TICKS_TO_US_MUL  = 11'd1311;    // us = (ticks * 1311) >> 16 at 50 MHz
+localparam        LED_HOLD_CLKS    = 2_500_000;   // 50 ms: a one-clock event stays visible on an LED
