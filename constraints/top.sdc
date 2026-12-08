@@ -17,18 +17,22 @@ create_clock -name clk_eth_rx -period 40.000 [get_ports {GPIO[20]}]
 derive_pll_clocks
 derive_clock_uncertainty
 
-# PLL outputs, whatever path Quartus gives the PLL instance
+# PLL outputs, whatever path Quartus gives the PLL instance. top.v does not
+# use c2/c3 yet (SDRAM mode comes later), so Quartus removes them and their
+# clocks do not exist; only clocks that exist go into a group.
 set clk_eth_tx [get_clocks {*pll1|clk\[0\]}]
 set clk_pix    [get_clocks {*pll1|clk\[1\]}]
-set clk_sdram  [get_clocks {*pll1|clk\[2\] *pll1|clk\[3\]}]
+set clk_sdram  [get_clocks -nowarn {*pll1|clk\[2\] *pll1|clk\[3\]}]
 
 # 2. Unrelated clocks
-set_clock_groups -asynchronous \
-    -group [get_clocks {clk_sys}] \
-    -group $clk_eth_tx \
-    -group $clk_pix \
-    -group $clk_sdram \
-    -group [get_clocks {clk_eth_rx}]
+set async_groups [list -group [get_clocks {clk_sys}] \
+                       -group $clk_eth_tx \
+                       -group $clk_pix \
+                       -group [get_clocks {clk_eth_rx}]]
+if {[get_collection_size $clk_sdram] > 0} {
+    lappend async_groups -group $clk_sdram
+}
+set_clock_groups -asynchronous {*}$async_groups
 
 # 3. Link inputs (same as rx_test_top.sdc): the sender changes data at its
 #    rising edge; mii_rx samples on the falling edge, 20 ns later. +/- 6 ns

@@ -41,11 +41,11 @@ The pictures from `tb_video_source` (bars, gradient, square, stored image) are w
 
 ## Not yet checked (needs Quartus or a board)
 
-Nothing here has been compiled in Quartus yet, because Quartus was not available where this was written. Before the first board test:
+`quartus/video_stream.qpf` now compiles in Quartus Prime Lite 25.1std (see item 1). Before the first board test:
 
-1. **Compile `quartus/video_stream.qpf`** and check: 0 errors, no negative slack, Report Unconstrained Paths empty. The clock names in `constraints/top.sdc` use the wildcard `*pll1|clk[n]`; if Report Clocks names them differently, adjust those three lines.
+1. **Quartus compile: done** (Quartus Prime Lite 25.1std.0, 10M50DAF484C7G). 0 errors; all slacks positive at every corner (Slow 1200mV 85C worst: setup +1.591 ns on clk_sys, hold +0.241 ns); Report Unconstrained Paths all 0. Two fixes were needed: `GPIO[20]` (clk_eth_rx) is put on a global clock network in the .qsf, because it is not a dedicated clock pin and local routing gave a -0.252 ns hold violation inside mii_rx; and `top.sdc` only puts PLL c2/c3 in a clock group when they exist (top.v does not use them yet, so Quartus removes them). Clock names are `u_pll|altpll_component|auto_generated|pll1|clk[n]`, which the wildcards match.
 2. **PLL (Zeyad):** `rtl/ip/pll.v` instantiates Intel's `altpll` with the IP Catalog settings. The DRAM_CLK phase shift (`DRAM_CLK_PHASE_PS`, c3) is set to 0 because the value from Terasic's DE10-Lite SDRAM demonstration could not be checked. Copy it from the demo before using the SDRAM. c0–c2 do not depend on it.
-3. **Forwarded clock (Zeyad):** `rtl/ip/ddr_clk_out.v` uses `altddio_out`. If Quartus refuses it for MAX 10, either replace it with a GPIO Lite DDR output from the IP Catalog, or define the macro `TX_CLK_PLAIN` (the file says how).
+3. **Forwarded clock (Zeyad):** `rtl/ip/ddr_clk_out.v` uses `altddio_out`; Quartus 25.1std accepts it for MAX 10 (it becomes a DDIO output register on GPIO[0]). If a later version refuses it, either replace it with a GPIO Lite DDR output from the IP Catalog, or define the macro `TX_CLK_PLAIN` (the file says how).
 4. **DCFIFO (Zeyad):** `rtl/ip/tx_dcfifo.v` instantiates Intel's `dcfifo` directly with the wizard's settings (512 × 10, show-ahead). Simulation uses `async_fifo` in its place.
 5. **SDRAM (Andrew):** the Platform Designer system with the SDRAM Controller IP still has to be generated in Quartus. `sdram_frame_store` and `sdram_mem_test` are the Avalon-MM masters that connect to it. SDRAM mode is not wired into `top.v` (row 21 comes after row 19).
 6. **Header pin numbers (Zeyad, handbook 8.8):** `quartus/video_stream.qsf` uses the Terasic System Builder FPGA pin locations for `GPIO[0..35]`. The physical 2×20 header pin numbers in `docs/integration.md` still need Zeyad's check.
