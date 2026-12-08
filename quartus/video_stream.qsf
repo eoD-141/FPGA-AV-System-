@@ -21,6 +21,7 @@ set_global_assignment -name EXTERNAL_FLASH_FALLBACK_ADDRESS 00000000
 set_global_assignment -name USE_CONFIGURATION_DEVICE OFF
 set_global_assignment -name INTERNAL_FLASH_UPDATE_MODE "SINGLE IMAGE WITH ERAM"
 set_global_assignment -name CRC_ERROR_OPEN_DRAIN OFF
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
 
 # ---- Sources ----
@@ -53,6 +54,12 @@ set_global_assignment -name VERILOG_FILE ../rtl/stats_display.v
 set_global_assignment -name VERILOG_FILE ../rtl/top.v
 set_global_assignment -name SDC_FILE ../constraints/top.sdc
 # image_rom.mif (scripts/png_to_mif.py) must be in this folder.
+
+# ---- Received link clock (GPIO[20]) on a global clock network ----
+# GPIO[20] is not a dedicated clock pin, so without this the fitter drives
+# clk_eth_rx on local routing and the clock skew between mii_rx registers
+# breaks hold timing (-0.252 ns at Slow 1200mV 85C).
+set_instance_assignment -name GLOBAL_SIGNAL "GLOBAL CLOCK" -to GPIO[20]
 
 # ---- Link output registers in the I/O cells (see top.sdc, section 4) ----
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to GPIO[1]
@@ -309,3 +316,5 @@ set_location_assignment PIN_AB3 -to GPIO[32]
 set_location_assignment PIN_Y3 -to GPIO[33]
 set_location_assignment PIN_AB2 -to GPIO[34]
 set_location_assignment PIN_AA2 -to GPIO[35]
+
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
