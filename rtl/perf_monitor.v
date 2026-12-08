@@ -34,13 +34,14 @@ module perf_monitor (
 
     // ---- 2. Throughput ----
     reg [20:0] win   = 21'd0;                     // 0 .. PERF_WINDOW_CLKS-1
-    reg [23:0] bytes = 24'd0;
+    reg  [23:0] bytes = 24'd0;
+    wire [23:0] bytes_end = (bytes + {23'd0, rx_byte}) >> 8;
     always @(posedge clk) begin
         if (rst) begin
             win <= 21'd0; bytes <= 24'd0; tput_x10 <= 16'd0;
         end else if (win == PERF_WINDOW_CLKS - 1) begin
             win      <= 21'd0;
-            tput_x10 <= (bytes + {23'd0, rx_byte}) >> 8;
+            tput_x10 <= bytes_end[15:0];
             bytes    <= 24'd0;
         end else begin
             win <= win + 21'd1;

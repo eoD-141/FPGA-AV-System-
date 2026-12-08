@@ -38,7 +38,7 @@ module stats_display (
 
     // ---- Counters ----
     reg  [15:0] good = 16'd0, errs = 16'd0;
-    wire [2:0]  n_err = fcs_err + mac_drop + size_err + rx_err + ip_err + udp_drop;
+    wire [2:0]  n_err = {2'd0, fcs_err} + {2'd0, mac_drop} + {2'd0, size_err} + {2'd0, rx_err} + {2'd0, ip_err} + {2'd0, udp_drop};
     wire [16:0] errs_n = {1'b0, errs} + {14'd0, n_err};
     always @(posedge clk) begin
         if (rst || !clear) begin

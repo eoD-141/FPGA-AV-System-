@@ -178,6 +178,15 @@ Then hand row 14 to Omar, as the sequence says.
 
 ---
 
+## Part E2: Full design (Wave 4, row 17)
+
+1. `python3 scripts/png_to_mif.py --demo --mif quartus/image_rom.mif` (or your own PNG instead of `--demo`).
+2. Open `quartus/video_stream.qpf` (top-level entity `top`, constraints `constraints/top.sdc`, all files already listed).
+3. Compile. Check 0 errors, no negative slack and no unconstrained paths. See `docs/STATUS.md`, "Not yet checked", for the items to look at first.
+4. Single board: jumpers as in Part C2, `SW8` up. The monitor shows the received video; `SW3-2 = 00` shows the good-frame count on the HEX displays.
+5. Two boards: Board A `SW9` down, Board B `SW9` up, `SW8` down on both. Board A `GPIO[0..5]` → Board B `GPIO[20..25]`, plus ground wires.
+6. Simulation of the whole design first: `bash scripts/run_all_tests.sh` (last line `=== 21 passed, 0 failed ===`).
+
 ## Part F: Merging rules
 
 - Open a pull request into `main`. Paste the `PASS` line of every testbench you touched.

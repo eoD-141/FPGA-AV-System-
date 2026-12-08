@@ -168,7 +168,7 @@ module udp_ip_tx (
 
     wire       fetching = (state != S_IDLE);
     wire       can_issue = fetching && (f_idx < H_PIXELS) &&
-                           ({1'b0, qcount} + rd_d1 + rd_d2 < QDEPTH);
+                           ({1'b0, qcount} + {3'd0, rd_d1} + {3'd0, rd_d2} < QDEPTH);
 
     // ---- Output byte for this clock ----
     wire       in_pix   = (cnt >= OFF_PIXELS);
