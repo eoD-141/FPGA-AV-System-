@@ -3,11 +3,11 @@
 Every module in the hand-off document (v2.2, Section 2) now exists in `rtl/` and has a self-checking testbench in `tb/`. One command runs them all:
 
 ```bash
-bash scripts/run_all_tests.sh          # all 21 checks, about 6 minutes
+bash scripts/run_all_tests.sh          # all 22 checks, about 6 minutes
 bash scripts/run_all_tests.sh quick    # skips the two long display/system tests
 ```
 
-Last result (Icarus Verilog 12.0): **21 passed, 0 failed**.
+Last result (Icarus Verilog 12.0): **21 passed, 0 failed** (before `tb_sdram_ctrl` was added; that one passes in Questa 25.1).
 
 ## Modules, owners and PASS lines
 
@@ -33,6 +33,7 @@ Last result (Icarus Verilog 12.0): **21 passed, 0 failed**.
 | video_source, image_rom, png_to_mif.py | Andrew | tb_video_source + frames_to_png.py | `tb_video_source: ... -> PASS`, `frames_to_png: errors=0 -> PASS` |
 | preview | Andrew | tb_preview | `tb_preview: colour bars and moving square on screen, errors=0 -> PASS` |
 | sdram_frame_store, sdram_mem_test | Andrew | tb_sdram_frame_store (Avalon memory model) | `tb_sdram_frame_store: errors=0 -> PASS` |
+| sdram_ctrl, sdram_test_top, sdram_test.sdc | Andrew | tb_sdram_ctrl (checking SDRAM model + sdram_mem_test) | `tb_sdram_ctrl: errors=0 -> PASS` |
 | top.v, top.sdc, Quartus project | Omar / Eyad | tb_top_loopback (whole design, jumpers modelled) | `tb_top_loopback: errors=0 -> PASS` |
 
 `tb_top_loopback` is Wave 3 rows 14 and 15 in simulation: video is sent, received, checked and shown, a whole VGA picture is compared pixel by pixel with the colour bars, and with SW4 on (1 frame in 10) the FCS errors are counted while the picture stays correct. Its line period is shortened with `SIM_FAST_LINES` so whole frames fit in a short run; every other number is the real one.
@@ -44,10 +45,10 @@ The pictures from `tb_video_source` (bars, gradient, square, stored image) are w
 `quartus/video_stream.qpf` now compiles in Quartus Prime Lite 25.1std (see item 1). Before the first board test:
 
 1. **Quartus compile: done** (Quartus Prime Lite 25.1std.0, 10M50DAF484C7G). 0 errors; all slacks positive at every corner (Slow 1200mV 85C worst: setup +1.591 ns on clk_sys, hold +0.241 ns); Report Unconstrained Paths all 0. Two fixes were needed: `GPIO[20]` (clk_eth_rx) is put on a global clock network in the .qsf, because it is not a dedicated clock pin and local routing gave a -0.252 ns hold violation inside mii_rx; and `top.sdc` only puts PLL c2/c3 in a clock group when they exist (top.v does not use them yet, so Quartus removes them). Clock names are `u_pll|altpll_component|auto_generated|pll1|clk[n]`, which the wildcards match.
-2. **PLL (Zeyad):** `rtl/ip/pll.v` instantiates Intel's `altpll` with the IP Catalog settings. The DRAM_CLK phase shift (`DRAM_CLK_PHASE_PS`, c3) is set to 0 because the value from Terasic's DE10-Lite SDRAM demonstration could not be checked. Copy it from the demo before using the SDRAM. c0–c2 do not depend on it.
+2. **PLL (Zeyad): done.** `DRAM_CLK_PHASE_PS` = -3000 ps (DRAM_CLK leads clk_sdram by 3 ns at 100 MHz). Source: Intel's University Program "System and SDRAM Clocks" IP shipped with Quartus 25.1std, set for MAX 10 / DE10-Lite: `ip/altera/university_program/clocks/altera_up_altpll/altera_up_altpll_hw.tcl` lines 333-340 (100 MHz, `PHASE_SHIFT -3000`), applied to its SDRAM clock output in `hdl/altera_up_altpll.v` line 149. Terasic's own demo (`DE10_LITE_SDRAM_RTL_Test.par`) was not opened; if a teammate has the System CD, compare its PLL with this value.
 3. **Forwarded clock (Zeyad):** `rtl/ip/ddr_clk_out.v` uses `altddio_out`; Quartus 25.1std accepts it for MAX 10 (it becomes a DDIO output register on GPIO[0]). If a later version refuses it, either replace it with a GPIO Lite DDR output from the IP Catalog, or define the macro `TX_CLK_PLAIN` (the file says how).
 4. **DCFIFO (Zeyad):** `rtl/ip/tx_dcfifo.v` instantiates Intel's `dcfifo` directly with the wizard's settings (512 × 10, show-ahead). Simulation uses `async_fifo` in its place.
-5. **SDRAM (Andrew):** the Platform Designer system with the SDRAM Controller IP still has to be generated in Quartus. `sdram_frame_store` and `sdram_mem_test` are the Avalon-MM masters that connect to it. SDRAM mode is not wired into `top.v` (row 21 comes after row 19).
+5. **SDRAM (Andrew): controller and memory test written, board test still to do.** Quartus 25.1 no longer ships the Platform Designer "SDRAM Controller Intel FPGA IP" (`altera_avalon_new_sdram_controller` is listed as outdated IP), so `rtl/sdram_ctrl.v` is our own controller with the same Avalon-MM port set (close-page, CAS 3, burst 1, auto-refresh every 7 us). `tb/tb_sdram_ctrl.v` checks it against `tb/sdram_model.v`, which flags any timing or sequencing violation, and runs `sdram_mem_test` on it (`tb_sdram_ctrl: errors=0 -> PASS`, run with Questa 25.1). The board test is the `sdram_test` revision of `quartus/video_stream.qpf` (Integration guide, Part E3). **Check:** the controller's timing parameters and the I/O numbers in `constraints/sdram_test.sdc` are margin values for -7 grade 512 Mb x16 SDRAMs, not copied from the chip's datasheet (it could not be read); compare them with the datasheet in the System CD (`\Datasheets\SDRAM`). SDRAM mode is still not wired into `top.v` (row 21 comes after row 19).
 6. **Header pin numbers (Zeyad, handbook 8.8):** `quartus/video_stream.qsf` uses the Terasic System Builder FPGA pin locations for `GPIO[0..35]`. The physical 2×20 header pin numbers in `docs/integration.md` still need Zeyad's check.
 
 ## Decisions taken while writing (for the integration lead to confirm)

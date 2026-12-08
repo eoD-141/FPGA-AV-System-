@@ -43,6 +43,7 @@ add tb_preview           "$IV -o tb_preview.vvp $ROOT/tb/tb_preview.v $R/preview
 add tb_perf_monitor      "$IV -o tb_perf_monitor.vvp $ROOT/tb/tb_perf_monitor.v $R/perf_monitor.v $R/bin2bcd16.v"
 add tb_stats_display     "$IV -o tb_stats_display.vvp $ROOT/tb/tb_stats_display.v $R/stats_display.v $R/bin2bcd16.v"
 add tb_sdram_frame_store "$IV -o tb_sdram_frame_store.vvp $ROOT/tb/tb_sdram_frame_store.v $ROOT/tb/avalon_mem_model.v $R/sdram_frame_store.v $R/sdram_mem_test.v $CDC"
+add tb_sdram_ctrl       "$IV -o tb_sdram_ctrl.vvp $ROOT/tb/tb_sdram_ctrl.v $ROOT/tb/sdram_model.v $R/sdram_ctrl.v $R/sdram_mem_test.v"
 if [ "${1:-}" != "quick" ]; then
 add tb_frame_buffer_rx   "$IV -o tb_frame_buffer_rx.vvp $ROOT/tb/tb_frame_buffer_rx.v $R/frame_buffer_rx.v $R/vga_timing.v $R/dpram_2clk.v $R/sync_2ff.v $R/reset_sync.v"
 add tb_top_loopback      "$IV -DSIM_FAST_LINES -o tb_top_loopback.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v"
