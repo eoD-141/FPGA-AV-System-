@@ -1,0 +1,228 @@
+// ============================================================================
+// top.v  --  The complete design. Both boards run this same bitstream.
+//            (Omar/Eyad; Figure 1 and handbook Section 8.6.)
+//
+// Sending path (every board):
+//   line_scheduler -> udp_ip_tx <-> video_source
+//                  -> mac_tx -> error_injector -> mii_tx -> GPIO[0..5]
+// Receiving path (every board):
+//   GPIO[20..25] -> mii_rx -> mac_rx -> udp_ip_rx -> frame_buffer_rx -> VGA
+// Monitoring: perf_monitor (timestamp, throughput, latency), stats_display.
+//
+// Controls
+//   KEY0   reset                          KEY1   clear the counters
+//   SW1-0  video source (bars, gradient, square, image)
+//   SW3-2  HEX readout: good frames / errors / Mbps / latency (us)
+//   SW4    error injection on             SW6-5  1 in 1, 10, 100, 1000 frames
+//   SW7    VGA test pattern (received view)
+//   SW8    loopback: send to my own MAC/IP (jumper GPIO[0..5] -> GPIO[20..25])
+//   SW9    board role: 0 = Board A, 1 = Board B
+//   VGA    received video when SW9 or SW8 is up, otherwise the preview of
+//          the video being sent.
+//
+// Clocks: clk_sys 50 MHz (pin), clk_eth_tx 25 MHz (PLL c0), clk_pix 25 MHz
+// (PLL c1), clk_eth_rx (GPIO[20], from the other board). Every crossing uses
+// the shared modules (cdc_and_fifo_usage.md). The SDRAM (PLL c2/c3) is only
+// used in SDRAM mode, which is not part of this top level.
+// ============================================================================
+module top (
+    input  wire        MAX10_CLK1_50,
+    input  wire [1:0]  KEY,
+    input  wire [9:0]  SW,
+    output wire [9:0]  LEDR,
+    output wire [7:0]  HEX0, HEX1, HEX2, HEX3, HEX4, HEX5,
+    output reg  [3:0]  VGA_R = 4'd0,
+    output reg  [3:0]  VGA_G = 4'd0,
+    output reg  [3:0]  VGA_B = 4'd0,
+    output reg         VGA_HS = 1'b1,
+    output reg         VGA_VS = 1'b1,
+    inout  wire [35:0] GPIO
+);
+    `include "project_params.vh"
+
+    // ------------------------------------------------------------------------
+    // Clocks and resets
+    // ------------------------------------------------------------------------
+    wire clk_sys = MAX10_CLK1_50;
+    wire clk_eth_tx, clk_pix, clk_sdram, clk_dram_pin, pll_locked;
+
+    pll u_pll (
+        .inclk0 (clk_sys), .areset (1'b0),
+        .c0 (clk_eth_tx), .c1 (clk_pix), .c2 (clk_sdram), .c3 (clk_dram_pin),
+        .locked (pll_locked)
+    );
+
+    wire eth_rx_clk = GPIO[20];
+    wire arst_n     = KEY[0] & pll_locked;
+    wire rst_sys, rst_tx, rst_pix, rst_link;
+    reset_sync u_rst_sys  (.clk(clk_sys),    .arst_n(arst_n), .rst(rst_sys));
+    reset_sync u_rst_tx   (.clk(clk_eth_tx), .arst_n(arst_n), .rst(rst_tx));
+    reset_sync u_rst_pix  (.clk(clk_pix),    .arst_n(arst_n), .rst(rst_pix));
+    reset_sync u_rst_link (.clk(eth_rx_clk), .arst_n(arst_n), .rst(rst_link));
+
+    // ------------------------------------------------------------------------
+    // Buttons and switches (asynchronous): one sync_2ff per bit and clock
+    // ------------------------------------------------------------------------
+    wire clear_n, role_b, loopback, inject_en;
+    wire [1:0] rate_sel, disp_sel, src_sel;
+    sync_2ff #(.RESET_VAL(1'b1)) u_s_key1 (.clk(clk_sys), .rst(rst_sys), .d(KEY[1]), .q(clear_n));
+    sync_2ff u_s_sw0 (.clk(clk_sys), .rst(rst_sys), .d(SW[0]), .q(src_sel[0]));
+    sync_2ff u_s_sw1 (.clk(clk_sys), .rst(rst_sys), .d(SW[1]), .q(src_sel[1]));
+    sync_2ff u_s_sw2 (.clk(clk_sys), .rst(rst_sys), .d(SW[2]), .q(disp_sel[0]));
+    sync_2ff u_s_sw3 (.clk(clk_sys), .rst(rst_sys), .d(SW[3]), .q(disp_sel[1]));
+    sync_2ff u_s_sw4 (.clk(clk_sys), .rst(rst_sys), .d(SW[4]), .q(inject_en));
+    sync_2ff u_s_sw5 (.clk(clk_sys), .rst(rst_sys), .d(SW[5]), .q(rate_sel[0]));
+    sync_2ff u_s_sw6 (.clk(clk_sys), .rst(rst_sys), .d(SW[6]), .q(rate_sel[1]));
+    sync_2ff u_s_sw8 (.clk(clk_sys), .rst(rst_sys), .d(SW[8]), .q(loopback));
+    sync_2ff u_s_sw9 (.clk(clk_sys), .rst(rst_sys), .d(SW[9]), .q(role_b));
+
+    wire pix_rx_view0, pix_rx_view1, pix_src0, pix_src1;
+    sync_2ff u_p_sw8 (.clk(clk_pix), .rst(rst_pix), .d(SW[8]), .q(pix_rx_view0));
+    sync_2ff u_p_sw9 (.clk(clk_pix), .rst(rst_pix), .d(SW[9]), .q(pix_rx_view1));
+    sync_2ff u_p_sw0 (.clk(clk_pix), .rst(rst_pix), .d(SW[0]), .q(pix_src0));
+    sync_2ff u_p_sw1 (.clk(clk_pix), .rst(rst_pix), .d(SW[1]), .q(pix_src1));
+
+    // ------------------------------------------------------------------------
+    // Addresses (handbook 8.3): SW9 picks the board, SW8 sends to myself
+    // ------------------------------------------------------------------------
+    wire [47:0] my_mac   = role_b ? MAC_B : MAC_A;
+    wire [47:0] peer_mac = role_b ? MAC_A : MAC_B;
+    wire [31:0] my_ip    = role_b ? IP_B  : IP_A;
+    wire [31:0] peer_ip  = role_b ? IP_A  : IP_B;
+    wire [47:0] dest_mac = loopback ? my_mac : peer_mac;
+    wire [31:0] dest_ip  = loopback ? my_ip  : peer_ip;
+
+    // ------------------------------------------------------------------------
+    // Monitoring
+    // ------------------------------------------------------------------------
+    wire [31:0] timestamp, latency;
+    wire        latency_valid;
+    wire [15:0] tput_x10, lat_avg_us, lat_min_us, lat_max_us;
+    wire [19:0] tput_bcd, lat_bcd;
+    wire        ev_byte, ev_fcs, ev_mac, ev_size, ev_rx, link_up;
+    wire        frame_ok, ip_err, udp_drop, line_missing, tx_active;
+
+    perf_monitor u_perf (
+        .clk(clk_sys), .rst(rst_sys), .rx_byte(ev_byte), .latency(latency), .latency_valid(latency_valid),
+        .timestamp(timestamp), .tput_x10(tput_x10), .lat_avg_us(lat_avg_us), .lat_min_us(lat_min_us),
+        .lat_max_us(lat_max_us), .tput_bcd(tput_bcd), .lat_bcd(lat_bcd));
+
+    stats_display u_stats (
+        .clk(clk_sys), .rst(rst_sys), .frame_ok(frame_ok), .fcs_err(ev_fcs), .mac_drop(ev_mac),
+        .size_err(ev_size), .rx_err(ev_rx), .ip_err(ip_err), .udp_drop(udp_drop),
+        .link_up(link_up), .tx_active(tx_active), .tput_bcd(tput_bcd), .lat_bcd(lat_bcd),
+        .disp_sel(disp_sel), .clear(clear_n),
+        .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5), .LEDR(LEDR));
+
+    // ------------------------------------------------------------------------
+    // Sending path
+    // ------------------------------------------------------------------------
+    wire        line_ready, line_taken, new_frame, late;
+    wire [6:0]  line_num;
+    wire [15:0] frame_id;
+    line_scheduler u_sched (
+        .clk_sys(clk_sys), .rst(rst_sys), .line_taken(line_taken), .line_ready(line_ready),
+        .line_num(line_num), .frame_id(frame_id), .new_frame(new_frame), .late(late));
+
+    wire [14:0] rd_addr;
+    wire [11:0] rd_pixel;
+    video_source #(.HAS_IMAGE(1)) u_src (
+        .clk(clk_sys), .rst(rst_sys), .src_sel(src_sel), .new_frame(new_frame),
+        .line_num(line_num), .rd_addr(rd_addr), .rd_pixel(rd_pixel));
+
+    wire [7:0] u_d, m_d, e_d;
+    wire       u_v, u_s, u_e, u_r, m_v, m_s, m_e, m_r, e_v, e_s, e_e, e_r;
+
+    udp_ip_tx u_udp_tx (
+        .clk(clk_sys), .rst(rst_sys), .line_ready(line_ready), .line_num(line_num), .frame_id(frame_id),
+        .line_taken(line_taken), .rd_addr(rd_addr), .rd_pixel(rd_pixel), .timestamp(timestamp),
+        .my_mac(my_mac), .dest_mac(dest_mac), .my_ip(my_ip), .dest_ip(dest_ip),
+        .out_data(u_d), .out_valid(u_v), .out_sop(u_s), .out_eop(u_e), .out_ready(u_r));
+
+    mac_tx u_mac_tx (
+        .clk(clk_sys), .rst(rst_sys),
+        .in_data(u_d), .in_valid(u_v), .in_sop(u_s), .in_eop(u_e), .in_ready(u_r),
+        .out_data(m_d), .out_valid(m_v), .out_sop(m_s), .out_eop(m_e), .out_ready(m_r));
+
+    error_injector u_inj (
+        .clk(clk_sys), .rst(rst_sys), .inject_en(inject_en), .rate_sel(rate_sel),
+        .in_data(m_d), .in_valid(m_v), .in_sop(m_s), .in_eop(m_e), .in_ready(m_r),
+        .out_data(e_d), .out_valid(e_v), .out_sop(e_s), .out_eop(e_e), .out_ready(e_r));
+
+    wire       eth_tx_clk, eth_tx_en;
+    wire [3:0] eth_txd;
+    mii_tx u_mii_tx (
+        .clk_sys(clk_sys), .rst(rst_sys), .clk_eth_tx(clk_eth_tx), .rst_tx(rst_tx),
+        .in_data(e_d), .in_valid(e_v), .in_sop(e_s), .in_eop(e_e), .in_ready(e_r),
+        .eth_tx_clk(eth_tx_clk), .eth_tx_en(eth_tx_en), .eth_txd(eth_txd), .tx_active(tx_active));
+
+    // ---- Header pins (handbook 8.8) ----
+    assign GPIO[0]     = eth_tx_clk;
+    assign GPIO[1]     = eth_tx_en;
+    assign GPIO[5:2]   = eth_txd;
+    assign GPIO[19:6]  = {14{1'bz}};
+    assign GPIO[25:20] = {6{1'bz}};            // receive pins: inputs only
+    assign GPIO[35:26] = {10{1'bz}};
+
+    // ------------------------------------------------------------------------
+    // Receiving path
+    // ------------------------------------------------------------------------
+    wire [7:0] mii_byte;
+    wire       mii_valid, mii_first, mii_last, link_clk_ok, fifo_overflow;
+    mii_rx u_mii_rx (
+        .eth_rx_clk(eth_rx_clk), .eth_rx_dv(GPIO[21]), .eth_rxd(GPIO[25:22]), .rst_link(rst_link),
+        .clk(clk_sys), .rst(rst_sys), .out_byte(mii_byte), .out_valid(mii_valid),
+        .out_first(mii_first), .out_last(mii_last), .link_clk_ok(link_clk_ok), .fifo_overflow(fifo_overflow));
+
+    wire [7:0] rx_data;
+    wire       rx_valid, rx_sop, rx_eop, frame_good;
+    mac_rx u_mac_rx (
+        .clk(clk_sys), .rst(rst_sys), .my_mac(my_mac),
+        .in_byte(mii_byte), .in_valid(mii_valid), .in_first(mii_first), .in_last(mii_last),
+        .out_data(rx_data), .out_valid(rx_valid), .out_sop(rx_sop), .out_eop(rx_eop),
+        .frame_good(frame_good), .out_ready(1'b1),
+        .rx_byte(ev_byte), .fcs_err(ev_fcs), .mac_drop(ev_mac), .size_err(ev_size), .rx_err(ev_rx),
+        .link_up(link_up));
+
+    wire        fb_wr_en, frame_commit;
+    wire [14:0] fb_wr_addr;
+    wire [11:0] fb_wr_pixel;
+    udp_ip_rx u_udp_rx (
+        .clk(clk_sys), .rst(rst_sys),
+        .in_data(rx_data), .in_valid(rx_valid), .in_sop(rx_sop), .in_eop(rx_eop), .frame_good(frame_good),
+        .my_ip(my_ip), .timestamp(timestamp),
+        .wr_en(fb_wr_en), .wr_addr(fb_wr_addr), .wr_pixel(fb_wr_pixel), .frame_commit(frame_commit),
+        .frame_ok(frame_ok), .ip_err(ip_err), .udp_drop(udp_drop), .line_missing(line_missing),
+        .latency(latency), .latency_valid(latency_valid));
+
+    // ------------------------------------------------------------------------
+    // Display
+    // ------------------------------------------------------------------------
+    wire [9:0] h, v;
+    wire       hsync, vsync, visible;
+    vga_timing u_vga (.clk_pix(clk_pix), .rst(rst_pix), .h(h), .v(v), .hsync(hsync), .vsync(vsync), .visible(visible));
+
+    wire [3:0] fb_r, fb_g, fb_b, pv_r, pv_g, pv_b;
+    wire       fb_hs, fb_vs, pv_hs, pv_vs;
+    frame_buffer_rx u_fb (
+        .clk_sys(clk_sys), .rst_sys(rst_sys), .wr_en(fb_wr_en), .wr_addr(fb_wr_addr), .wr_pixel(fb_wr_pixel),
+        .frame_commit(frame_commit), .link_up(link_up),
+        .clk_pix(clk_pix), .rst_pix(rst_pix), .h(h), .v(v), .hsync(hsync), .vsync(vsync), .visible(visible),
+        .test_mode(SW[7]),
+        .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
+
+    preview u_preview (
+        .clk_pix(clk_pix), .rst(rst_pix), .src_sel({pix_src1, pix_src0}),
+        .VGA_R(pv_r), .VGA_G(pv_g), .VGA_B(pv_b), .VGA_HS(pv_hs), .VGA_VS(pv_vs));
+
+    wire rx_view = pix_rx_view0 | pix_rx_view1;
+    always @(posedge clk_pix) begin
+        if (rx_view) begin
+            {VGA_R, VGA_G, VGA_B} <= {fb_r, fb_g, fb_b};
+            VGA_HS <= fb_hs; VGA_VS <= fb_vs;
+        end else begin
+            {VGA_R, VGA_G, VGA_B} <= {pv_r, pv_g, pv_b};
+            VGA_HS <= pv_hs; VGA_VS <= pv_vs;
+        end
+    end
+endmodule

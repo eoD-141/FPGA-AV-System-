@@ -1,0 +1,50 @@
+# ============================================================================
+# top.sdc  --  Timing constraints for the full design (top.v).
+#
+# Clocks (cdc_and_fifo_usage.md):
+#   clk_sys     50 MHz   MAX10_CLK1_50 pin
+#   clk_eth_tx  25 MHz   PLL c0           clk_pix  25 MHz  PLL c1
+#   clk_sdram  100 MHz   PLL c2           DRAM_CLK 100 MHz PLL c3 (not used by top.v)
+#   clk_eth_rx ~25 MHz   GPIO[20], forwarded by the other board
+# Every path between two of these clocks goes through sync_2ff, async_fifo,
+# the DCFIFO or the hold-and-toggle pattern, so the clocks are declared
+# asynchronous to each other.
+# ============================================================================
+
+# 1. Clocks
+create_clock -name clk_sys    -period 20.000 [get_ports {MAX10_CLK1_50}]
+create_clock -name clk_eth_rx -period 40.000 [get_ports {GPIO[20]}]
+derive_pll_clocks
+derive_clock_uncertainty
+
+# PLL outputs, whatever path Quartus gives the PLL instance
+set clk_eth_tx [get_clocks {*pll1|clk\[0\]}]
+set clk_pix    [get_clocks {*pll1|clk\[1\]}]
+set clk_sdram  [get_clocks {*pll1|clk\[2\] *pll1|clk\[3\]}]
+
+# 2. Unrelated clocks
+set_clock_groups -asynchronous \
+    -group [get_clocks {clk_sys}] \
+    -group $clk_eth_tx \
+    -group $clk_pix \
+    -group $clk_sdram \
+    -group [get_clocks {clk_eth_rx}]
+
+# 3. Link inputs (same as rx_test_top.sdc): the sender changes data at its
+#    rising edge; mii_rx samples on the falling edge, 20 ns later. +/- 6 ns
+#    covers wire and board skew.
+set_input_delay -clock clk_eth_rx -max  6.0 [get_ports {GPIO[21] GPIO[22] GPIO[23] GPIO[24] GPIO[25]}]
+set_input_delay -clock clk_eth_rx -min -6.0 [get_ports {GPIO[21] GPIO[22] GPIO[23] GPIO[24] GPIO[25]}]
+
+# 4. Link outputs: eth_tx_en and eth_txd leave from I/O-cell registers
+#    (FAST_OUTPUT_REGISTER in the .qsf) and the clock from the DDR output
+#    register, all on the same clk_eth_tx edge; the receiver samples half a
+#    period (20 ns) later. The skew between six output pins is a few ns, so
+#    these paths are not timed here.
+set_false_path -to [get_ports {GPIO[0] GPIO[1] GPIO[2] GPIO[3] GPIO[4] GPIO[5]}]
+
+# 5. Slow, asynchronous or human-facing pins (each switch and button goes
+#    through sync_2ff or reset_sync).
+set_false_path -from [get_ports {KEY[*] SW[*]}]
+set_false_path -to   [get_ports {LEDR[*] HEX0[*] HEX1[*] HEX2[*] HEX3[*] HEX4[*] HEX5[*]}]
+set_false_path -to   [get_ports {VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS}]

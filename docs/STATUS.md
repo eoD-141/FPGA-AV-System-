@@ -1,0 +1,69 @@
+# Project status
+
+Every module in the hand-off document (v2.2, Section 2) now exists in `rtl/` and has a self-checking testbench in `tb/`. One command runs them all:
+
+```bash
+bash scripts/run_all_tests.sh          # all 21 checks, about 6 minutes
+bash scripts/run_all_tests.sh quick    # skips the two long display/system tests
+```
+
+Last result (Icarus Verilog 12.0): **21 passed, 0 failed**.
+
+## Modules, owners and PASS lines
+
+| Module | Owner | Testbench | PASS line |
+|---|---|---|---|
+| project_params.vh, reset_sync, sync_2ff, async_fifo | Omar | tb_sync_2ff, tb_async_fifo | `tb_sync_2ff: errors=0 -> PASS`, `tb_async_fifo complete: errors=0 -> PASS` |
+| mii_rx, mac_rx | Omar | tb_rx_path (11 cases) | `tb_rx_path: errors=0 -> PASS` |
+| frame_blaster, rx_test_top | Omar | tb_rx_test_top | `tb_rx_test_top: errors=0 -> PASS` |
+| ref_model.py | Eyad | used by every TX/RX testbench | reproduces Omar's `test_frame.hex` byte for byte |
+| ip_checksum | Eyad | tb_ip_checksum (300 random headers) | `tb_ip_checksum: 300 headers, errors=0 -> PASS` |
+| udp_ip_tx | Eyad | tb_udp_ip_tx (10 lines, random out_ready) | `tb_udp_ip_tx: 10 lines, 2900 bytes, errors=0 -> PASS` |
+| udp_ip_rx | Eyad | tb_udp_ip_rx (6 good + 9 corrupted cases) | `tb_udp_ip_rx: errors=0 -> PASS` |
+| crc32 | Zeyad | tb_crc32 ("123456789" + 100 random vs zlib) | `tb_crc32: 101 frames, errors=0 -> PASS` |
+| mac_tx | Zeyad | tb_mac_tx (incl. padding, random ready) | `tb_mac_tx: 13 frames (10 full, 3 padded), 3236 wire bytes, errors=0 -> PASS` |
+| mii_tx | Zeyad | tb_tx_link (mac_tx → mii_tx → mii_rx → mac_rx) | `tb_tx_link: errors=0 -> PASS` |
+| pll | Zeyad | used in tb_top_loopback (simulation model) | see "Not yet checked" |
+| error_injector | Mahmoud | tb_error_injector (off, 1 in 10, 1 in 1) | `tb_error_injector: errors=0 -> PASS` |
+| stats_display | Mahmoud | tb_stats_display | `tb_stats_display: errors=0 -> PASS` |
+| perf_monitor | Mahmoud | tb_perf_monitor | `tb_perf_monitor: errors=0 -> PASS` |
+| vga_timing | Adham | tb_vga_timing | `tb_vga_timing: 2 frames of 800 x 525 clocks, errors=0 -> PASS` |
+| frame_buffer_rx | Adham | tb_frame_buffer_rx (order, no tearing, 4x scaling, link down, test mode) | `tb_frame_buffer_rx: errors=0 -> PASS` |
+| line_scheduler | Andrew | tb_line_scheduler | `tb_line_scheduler: errors=0 -> PASS` |
+| video_source, image_rom, png_to_mif.py | Andrew | tb_video_source + frames_to_png.py | `tb_video_source: ... -> PASS`, `frames_to_png: errors=0 -> PASS` |
+| preview | Andrew | tb_preview | `tb_preview: colour bars and moving square on screen, errors=0 -> PASS` |
+| sdram_frame_store, sdram_mem_test | Andrew | tb_sdram_frame_store (Avalon memory model) | `tb_sdram_frame_store: errors=0 -> PASS` |
+| top.v, top.sdc, Quartus project | Omar / Eyad | tb_top_loopback (whole design, jumpers modelled) | `tb_top_loopback: errors=0 -> PASS` |
+
+`tb_top_loopback` is Wave 3 rows 14 and 15 in simulation: video is sent, received, checked and shown, a whole VGA picture is compared pixel by pixel with the colour bars, and with SW4 on (1 frame in 10) the FCS errors are counted while the picture stays correct. Its line period is shortened with `SIM_FAST_LINES` so whole frames fit in a short run; every other number is the real one.
+
+The pictures from `tb_video_source` (bars, gradient, square, stored image) are written to `sim/video_source_*.png`.
+
+## Not yet checked (needs Quartus or a board)
+
+Nothing here has been compiled in Quartus yet, because Quartus was not available where this was written. Before the first board test:
+
+1. **Compile `quartus/video_stream.qpf`** and check: 0 errors, no negative slack, Report Unconstrained Paths empty. The clock names in `constraints/top.sdc` use the wildcard `*pll1|clk[n]`; if Report Clocks names them differently, adjust those three lines.
+2. **PLL (Zeyad):** `rtl/ip/pll.v` instantiates Intel's `altpll` with the IP Catalog settings. The DRAM_CLK phase shift (`DRAM_CLK_PHASE_PS`, c3) is set to 0 because the value from Terasic's DE10-Lite SDRAM demonstration could not be checked. Copy it from the demo before using the SDRAM. c0–c2 do not depend on it.
+3. **Forwarded clock (Zeyad):** `rtl/ip/ddr_clk_out.v` uses `altddio_out`. If Quartus refuses it for MAX 10, either replace it with a GPIO Lite DDR output from the IP Catalog, or define the macro `TX_CLK_PLAIN` (the file says how).
+4. **DCFIFO (Zeyad):** `rtl/ip/tx_dcfifo.v` instantiates Intel's `dcfifo` directly with the wizard's settings (512 × 10, show-ahead). Simulation uses `async_fifo` in its place.
+5. **SDRAM (Andrew):** the Platform Designer system with the SDRAM Controller IP still has to be generated in Quartus. `sdram_frame_store` and `sdram_mem_test` are the Avalon-MM masters that connect to it. SDRAM mode is not wired into `top.v` (row 21 comes after row 19).
+6. **Header pin numbers (Zeyad, handbook 8.8):** `quartus/video_stream.qsf` uses the Terasic System Builder FPGA pin locations for `GPIO[0..35]`. The physical 2×20 header pin numbers in `docs/integration.md` still need Zeyad's check.
+
+## Decisions taken while writing (for the integration lead to confirm)
+
+- **Stream handshake:** a byte moves when `valid` and `ready` are both 1, on every link of the transmit chain (udp_ip_tx → mac_tx → error_injector → mii_tx).
+- **Pixel word:** `{R[3:0], G[3:0], B[3:0]}`; two pixels a, b are sent as the 24-bit word `{a, b}`, which is the handbook's `{Ra,Ga} {Ba,Rb} {Gb,Bb}`.
+- **IP identification:** 0 after reset, incremented before each line, so the first line carries 1 (as `make_test_frame.py`).
+- **frame_commit** is not pulsed for the very first frame after reset (nothing came before it).
+- **udp_ip_rx error classes:** `ip_err` = EtherType, version, IP length, protocol, checksum or byte count; `udp_drop` = destination IP, port, UDP length or line number. Frames with `frame_good = 0` are not counted again (mac_rx already counted them).
+- **line_scheduler `late`** is a one-clock pulse per skipped slot.
+- **Extra ports** beyond the cards: `mii_tx` has `rst` and `rst_tx` (one reset per clock); `frame_buffer_rx` has `rst_sys` and `rst_pix`; `perf_monitor` outputs the readings and their decimal digits; `stats_display` takes those digits. No card port was renamed or removed.
+- **New constants** in `project_params.vh`: `PERF_WINDOW_CLKS`, `LAT_SAMPLES_LOG2`, `TICKS_TO_US_MUL`, `LED_HOLD_CLKS`, and `LINE_PERIOD_CLKS` = 1 500 only when `SIM_FAST_LINES` is defined.
+
+## Reference repositories
+
+- `Shehab-Hesham/Lorenz-DE10-Lite-Verilog`: DE10-Lite pin locations (System Builder `.qsf`) and the `altpll` instance style; `vga_timing` follows the same counter structure as its `video_sync_generator`.
+- `LispEngineer/EthernetRepeater`: the `altddio_out` and `dcfifo` instance styles used in `rtl/ip/`.
+- `alexforencich/verilog-ethernet`, `Dudestin/udp_camera_streaming`, `adamchristiansen/fpga-ethernet-udp`: same valid/ready byte-stream and line-per-packet structure; no code copied.
+- `Shehab-Hesham/SNN_Chaos_Synchronization_FPGAs` (SPI master/slave): not used, because the hand-off document specifies an MII link between the boards, not SPI.
