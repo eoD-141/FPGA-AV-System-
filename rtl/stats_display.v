@@ -13,6 +13,12 @@
 // LEDs: 0 link up, 1 sending, 2 receiving, 3 any error; 1-3 are held for
 // LED_HOLD_CLKS (2 500 000 clocks = 50 ms) after each event so they are
 // visible. LEDR9-8 repeat disp_sel. Segments are active low (bit 7 = dot).
+// Diagnostic LEDs (the card leaves LEDR7-4 free; added for board bring-up):
+//   4 link clock present (mii_rx), 5 a line went missing (udp_ip_rx),
+//   6 the sender skipped a line slot (line_scheduler late),
+//   7 a receive FIFO overflowed (mii_rx or the SDRAM write FIFO).
+// 5-7 are held like 1-3. 4, 6 and 7 should stay off/on as named in normal
+// use; 5 flickers only when frames are lost (for example with SW4 up).
 // All inputs must be in clk_sys (disp_sel and clear synchronized by top.v).
 // ============================================================================
 module stats_display (
@@ -27,6 +33,10 @@ module stats_display (
     input  wire        udp_drop,
     input  wire        link_up,
     input  wire        tx_active,
+    input  wire        link_clk_ok,               // Diagnostics (LEDR7-4), all in clk
+    input  wire        line_missing,
+    input  wire        tx_late,
+    input  wire        rx_overflow,
     input  wire [19:0] tput_bcd,                  // perf_monitor: Mbps x 10, 5 digits
     input  wire [19:0] lat_bcd,                   // perf_monitor: average latency in us
     input  wire [1:0]  disp_sel,
@@ -50,11 +60,14 @@ module stats_display (
     end
 
     // ---- LED stretchers ----
-    reg [21:0] hold_tx = 0, hold_rx = 0, hold_err = 0;
+    reg [21:0] hold_tx = 0, hold_rx = 0, hold_err = 0, hold_miss = 0, hold_late = 0, hold_ovf = 0;
     always @(posedge clk) begin
         if (rst) begin
-            hold_tx <= 0; hold_rx <= 0; hold_err <= 0;
+            hold_tx <= 0; hold_rx <= 0; hold_err <= 0; hold_miss <= 0; hold_late <= 0; hold_ovf <= 0;
         end else begin
+            hold_miss <= line_missing ? LED_HOLD_CLKS[21:0] : (hold_miss != 0 ? hold_miss - 1'b1 : 22'd0);
+            hold_late <= tx_late      ? LED_HOLD_CLKS[21:0] : (hold_late != 0 ? hold_late - 1'b1 : 22'd0);
+            hold_ovf  <= rx_overflow  ? LED_HOLD_CLKS[21:0] : (hold_ovf  != 0 ? hold_ovf  - 1'b1 : 22'd0);
             hold_tx  <= tx_active    ? LED_HOLD_CLKS[21:0] : (hold_tx  != 0 ? hold_tx  - 1'b1 : 22'd0);
             hold_rx  <= frame_ok     ? LED_HOLD_CLKS[21:0] : (hold_rx  != 0 ? hold_rx  - 1'b1 : 22'd0);
             hold_err <= (n_err != 0) ? LED_HOLD_CLKS[21:0] : (hold_err != 0 ? hold_err - 1'b1 : 22'd0);
@@ -64,7 +77,10 @@ module stats_display (
     assign LEDR[1]   = hold_tx  != 0;
     assign LEDR[2]   = hold_rx  != 0;
     assign LEDR[3]   = hold_err != 0;
-    assign LEDR[7:4] = 4'd0;
+    assign LEDR[4]   = link_clk_ok;
+    assign LEDR[5]   = hold_miss != 0;
+    assign LEDR[6]   = hold_late != 0;
+    assign LEDR[7]   = hold_ovf  != 0;
     assign LEDR[9:8] = disp_sel;
 
     // ---- Digits ----
@@ -95,21 +111,19 @@ module stats_display (
 
     // Leading-zero blanking: digit k is shown if it or any higher digit is non-zero
     wire [4:0] nz = {d[19:16] != 0, d[15:12] != 0, d[11:8] != 0, d[7:4] != 0, d[3:0] != 0};
-    wire [4:0] show;
-    assign show[4] = nz[4] | min_digits[4];
-    assign show[3] = show[4] | nz[3] | min_digits[3];
-    assign show[2] = show[3] | nz[2] | min_digits[2];
-    assign show[1] = show[2] | nz[1] | min_digits[1];
-    assign show[0] = 1'b1;
+    wire       show4 = nz[4] | min_digits[4];
+    wire       show3 = show4 | nz[3] | min_digits[3];
+    wire       show2 = show3 | nz[2] | min_digits[2];
+    wire       show1 = show2 | nz[1] | min_digits[1];   // digit 0 is always shown
 
     wire dot1 = (disp_sel == 2'd2);             // decimal point after the tens digit
     reg [7:0] h0, h1, h2, h3, h4, h5;
     always @(posedge clk) begin
         h0 <= {1'b1, seg(d[3:0])};
-        h1 <= {~dot1, show[1] ? seg(d[7:4])   : 7'h7F};
-        h2 <= {1'b1,  show[2] ? seg(d[11:8])  : 7'h7F};
-        h3 <= {1'b1,  show[3] ? seg(d[15:12]) : 7'h7F};
-        h4 <= {1'b1,  show[4] ? seg(d[19:16]) : 7'h7F};
+        h1 <= {~dot1, show1 ? seg(d[7:4])   : 7'h7F};
+        h2 <= {1'b1,  show2 ? seg(d[11:8])  : 7'h7F};
+        h3 <= {1'b1,  show3 ? seg(d[15:12]) : 7'h7F};
+        h4 <= {1'b1,  show4 ? seg(d[19:16]) : 7'h7F};
         h5 <= {1'b1, letter};
     end
     assign HEX0 = h0; assign HEX1 = h1; assign HEX2 = h2;

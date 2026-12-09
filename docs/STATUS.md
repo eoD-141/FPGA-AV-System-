@@ -60,6 +60,7 @@ The pictures from `tb_video_source` (bars, gradient, square, stored image) are w
 - **frame_commit** is not pulsed for the very first frame after reset (nothing came before it).
 - **udp_ip_rx error classes:** `ip_err` = EtherType, version, IP length, protocol, checksum or byte count; `udp_drop` = destination IP, port, UDP length or line number. Frames with `frame_good = 0` are not counted again (mac_rx already counted them).
 - **line_scheduler `late`** is a one-clock pulse per skipped slot.
+- **LEDR7-4** (left free by the stats_display card) show link clock present, line missing, sender late and receive FIFO overflow (design review, `docs/REVIEW.md`).
 - **Extra ports** beyond the cards: `mii_tx` has `rst` and `rst_tx` (one reset per clock); `frame_buffer_rx` has `rst_sys` and `rst_pix`; `perf_monitor` outputs the readings and their decimal digits; `stats_display` takes those digits. No card port was renamed or removed.
 - **New constants** in `project_params.vh`: `PERF_WINDOW_CLKS`, `LAT_SAMPLES_LOG2`, `TICKS_TO_US_MUL`, `LED_HOLD_CLKS`, and `LINE_PERIOD_CLKS` = 1 500 only when `SIM_FAST_LINES` is defined.
 

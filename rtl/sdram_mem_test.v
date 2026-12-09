@@ -1,7 +1,7 @@
 // ============================================================================
 // sdram_mem_test.v  --  On-board memory test for the SDRAM (Andrew, Wave 2
 //                       row 13). Avalon-MM master on clk_sdram, in front of
-//                       the Platform Designer SDRAM controller.
+//                       rtl/sdram_ctrl.v.
 //
 // Repeats forever: write a known pattern over WORDS 16-bit words (1 MB =
 // 524 288 words), read everything back and compare. The pattern changes with

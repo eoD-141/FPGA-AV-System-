@@ -3,16 +3,19 @@
 //   1234 frame_ok, then 7 errors (3 fcs_err, 2 ip_err, 1 udp_drop, and one
 //   clock with mac_drop + size_err together = 2) -> 8 errors... counted below.
 //   Decodes HEX4..HEX0 back to a number and checks every mode, the decimal
-//   point in mode 10, saturation at 65535, clear, and the LED hold.
+//   point in mode 10, saturation at 65535, clear, the LED hold, and the
+//   diagnostic LEDs 7-4.
 // ============================================================================
 `timescale 1ns/1ps
 module tb_stats_display;
     reg clk = 0; always #10 clk = ~clk;
-    reg rst = 1, frame_ok = 0, fcs = 0, mac = 0, size = 0, rxe = 0, ipe = 0, udp = 0, link = 1, txa = 0, clear = 1;
+    reg rst = 1, frame_ok = 0, fcs = 0, mac = 0, size = 0, rxe = 0, ipe = 0, udp = 0, link = 1, txa = 0, clear = 1,
+        lclk = 1, miss = 0, late = 0, ovf = 0;
     reg [1:0] sel = 0;
     wire [7:0] H0, H1, H2, H3, H4, H5; wire [9:0] LEDR;
     stats_display dut (.clk(clk), .rst(rst), .frame_ok(frame_ok), .fcs_err(fcs), .mac_drop(mac), .size_err(size),
         .rx_err(rxe), .ip_err(ipe), .udp_drop(udp), .link_up(link), .tx_active(txa),
+        .link_clk_ok(lclk), .line_missing(miss), .tx_late(late), .rx_overflow(ovf),
         .tput_bcd(20'h00090), .lat_bcd(20'h00031), .disp_sel(sel), .clear(clear),
         .HEX0(H0), .HEX1(H1), .HEX2(H2), .HEX3(H3), .HEX4(H4), .HEX5(H5), .LEDR(LEDR));
 
@@ -54,8 +57,15 @@ module tb_stats_display;
         if (H2[6:0] !== 7'h7F) begin errors = errors + 1; $display("ERROR: leading zero not blanked"); end
         check(3, 31);
         if (LEDR[3] !== 1 || LEDR[2] !== 1 || LEDR[0] !== 1) begin errors = errors + 1; $display("ERROR LEDs %b", LEDR); end
+        // Diagnostic LEDs 7-4: link clock level, then one pulse each, held
+        if (LEDR[7:4] !== 4'b0001) begin errors = errors + 1; $display("ERROR diag LEDs at rest %b", LEDR[7:4]); end
+        @(negedge clk); miss = 1; late = 1; ovf = 1; lclk = 0; @(negedge clk); miss = 0; late = 0; ovf = 0;
+        @(negedge clk);
+        if (LEDR[7:4] !== 4'b1110) begin errors = errors + 1; $display("ERROR diag LEDs after pulses %b", LEDR[7:4]); end
+        lclk = 1;
         repeat (2500010) @(posedge clk);
         if (LEDR[3] !== 0 || LEDR[2] !== 0) begin errors = errors + 1; $display("ERROR LEDs not released after hold"); end
+        if (LEDR[7:4] !== 4'b0001) begin errors = errors + 1; $display("ERROR diag LEDs not released after hold %b", LEDR[7:4]); end
         @(negedge clk); clear = 0; @(negedge clk); clear = 1;
         check(0, 0);
         pulse_ok(1); check(0, 1);
