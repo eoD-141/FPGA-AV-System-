@@ -17,7 +17,7 @@ module tb_sdram_ctrl;
     reg  [24:0] a = 0; reg rd = 0, wr = 0; reg [15:0] wd = 0; reg [1:0] be = 2'b11;
     wire [15:0] q; wire qv, wt, done1;
     wire [12:0] sa; wire [1:0] sba, sdqm; wire scs, sras, scas, swe, scke; wire [15:0] sdq;
-    sdram_ctrl #(.INIT_CLKS(12000)) dut (
+    sdram_ctrl dut (
         .clk(clk), .rst(rst),
         .avs_address(a), .avs_read(rd), .avs_write(wr), .avs_writedata(wd), .avs_byteenable(be),
         .avs_waitrequest(wt), .avs_readdata(q), .avs_readdatavalid(qv), .init_done(done1),
@@ -34,7 +34,7 @@ module tb_sdram_ctrl;
         .avm_address(ma), .avm_write(mw), .avm_writedata(mwd), .avm_byteenable(mbe),
         .avm_read(mr), .avm_readdata(mrd), .avm_readdatavalid(mrv), .avm_waitrequest(mwt),
         .pass_led(pass_led), .fail_led(fail_led), .passes(passes));
-    sdram_ctrl #(.INIT_CLKS(12000)) ctl2 (
+    sdram_ctrl ctl2 (
         .clk(clk), .rst(rst),
         .avs_address(ma), .avs_read(mr), .avs_write(mw), .avs_writedata(mwd), .avs_byteenable(mbe),
         .avs_waitrequest(mwt), .avs_readdata(mrd), .avs_readdatavalid(mrv), .init_done(),

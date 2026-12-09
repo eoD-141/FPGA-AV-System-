@@ -198,7 +198,7 @@ Then hand row 14 to Omar, as the sequence says.
    - LEDR1 on: a wrong value was read (it stays on until KEY0).
    - LEDR9..2 and HEX3..HEX0: number of completed passes (hexadecimal).
 4. Leave it running for one hour. Done when LEDR1 never came on and the pass count kept going up. Take a photo of the HEX displays for the report.
-5. If LEDR1 comes on: first check `DRAM_CLK_PHASE_PS` in `rtl/ip/pll.v` against Terasic's SDRAM demo, then the timing values at the top of `rtl/sdram_ctrl.v` against the chip's datasheet.
+5. If LEDR1 comes on: first check `DRAM_CLK_PHASE_PS` in `rtl/ip/pll.v` against Terasic's SDRAM demo, then the marking on chip U4: the timing values at the top of `rtl/sdram_ctrl.v` were checked against the ISSI IS42S16320D datasheet.
 6. Simulation first: `tb_sdram_ctrl` (in `scripts/run_all_tests.sh`), or with Questa:
    `vlog +define+SIMULATION rtl/sdram_ctrl.v rtl/sdram_mem_test.v tb/sdram_model.v tb/tb_sdram_ctrl.v` then `vsim -c tb_sdram_ctrl -do "run -all; quit"`.
    Last line `tb_sdram_ctrl: errors=0 -> PASS`.

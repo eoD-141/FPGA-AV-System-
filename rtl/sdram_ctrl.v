@@ -26,23 +26,24 @@
 //   Burst length 1, CAS latency 3. Auto-refresh every REFRESH_CLKS clocks;
 //   refresh has priority over a new access.
 //
-// Timing parameters (in clk cycles at 100 MHz = 10 ns). They are chosen
-//   with margin over the usual -7 / -75 / -6 grades of 512 Mb x16 SDR
-//   SDRAMs. They were NOT checked against the chip's datasheet (the ISSI
-//   datasheet could not be read while this was written): check them against
-//   the datasheet in the DE10-Lite System CD (\Datasheets\SDRAM) before
-//   relying on margins.
-//     T_RCD   3  (30 ns)   ACTIVATE -> READ/WRITE
-//     T_RP    3  (30 ns)   PRECHARGE -> ACTIVATE / REFRESH
-//     T_RC    8  (80 ns)   ACTIVATE -> ACTIVATE, REFRESH -> next command (tRFC)
-//     T_MRD   3  (30 ns)   LOAD MODE -> next command
+// Timing parameters (in clk cycles at 100 MHz = 10 ns), checked against the
+//   ISSI IS42S16320D datasheet (the DE10-Lite's 32M x 16 chip), AC table p. 20
+//   and initialisation p. 23-24. The board's speed grade (-6 or -7) is not
+//   confirmed, so the worse value of the two is used (datasheet value in []):
+//     T_RCD   3  (30 ns)   ACTIVATE -> READ/WRITE [tRCD 18]
+//     T_RP    3  (30 ns)   PRECHARGE -> ACTIVATE / REFRESH [tRP 18]
+//     T_RC    8  (80 ns)   ACTIVATE -> ACTIVATE, REFRESH -> next command [tRC 60]
+//     T_MRD   3  (30 ns)   LOAD MODE -> next command [tMRD 14]
 //     T_WRAP  8            after a WRITE with auto-precharge: write recovery +
 //                          tRP, and tRAS from the ACTIVATE (>= 110 ns total)
+//                          [tDAL 30, tRAS 42 + tRP 18, tRC 60]
 //     T_RDAP  8            after a READ with auto-precharge, before the next
 //                          ACTIVATE (>= 110 ns from the ACTIVATE)
-//     REFRESH_CLKS 700 (7.0 us)   8192 refreshes per 64 ms needs <= 7.8 us
-//     INIT_CLKS 25000 (250 us)    power-up wait with CKE high and NOP
-//     INIT_REFRESHES 8
+//                          [tRAS 42 + tRP 18, tRC 60]
+//     REFRESH_CLKS 700 (7.0 us)   [8192 refreshes per 64 ms: <= 7.81 us]
+//     INIT_CLKS 25000 (250 us)    power-up wait with CKE high and NOP [100 us
+//                                 in the text, 200 us min in the diagram]
+//     INIT_REFRESHES 8              [at least 8 AUTO REFRESH, p. 27]
 // ============================================================================
 module sdram_ctrl #(
     parameter T_RCD          = 3,

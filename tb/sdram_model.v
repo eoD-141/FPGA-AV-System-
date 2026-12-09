@@ -15,9 +15,11 @@
 // tRC, tRAS, tRFC, tMRD, ACTIVATE on an open bank, READ/WRITE on a closed
 // bank, REFRESH with an open bank, refresh interval <= T_REFI.
 //
-// Timing parameters, in clocks of 10 ns. They are representative -7 grade
-// numbers used only to check the controller's sequencing; they are not
-// copied from the chip's datasheet.
+// Timing parameters, in clocks of 10 ns, rounded up from the ISSI
+// IS42S16320D datasheet (AC table p. 20; init p. 23-24), taking the worse of
+// the -6 and -7 grades because the DE10-Lite's grade is not confirmed:
+// tRCD/tRP 18 ns, tRC 60 ns, tRAS 42 ns, tDPL 14 ns, tMRD 14 ns, 200 us
+// power-up wait, 8192 refreshes per 64 ms.
 //
 // Storage: 64 K words, indexed by {bank, row[3:0], col}. Testbenches only use
 // addresses whose row[12:4] = 0, so nothing aliases.
@@ -25,13 +27,13 @@
 `timescale 1ns/1ps
 module sdram_model #(
     parameter CL     = 3,
-    parameter T_RCD  = 2,      // 15 ns
-    parameter T_RP   = 2,      // 15 ns
+    parameter T_RCD  = 2,      // 18 ns
+    parameter T_RP   = 2,      // 18 ns
     parameter T_RC   = 6,      // 60 ns (also tRFC)
-    parameter T_RAS  = 4,      // 37 ns
-    parameter T_WR   = 2,      // write recovery before auto-precharge
-    parameter T_MRD  = 2,
-    parameter T_INIT = 10000,  // 100 us
+    parameter T_RAS  = 5,      // 42 ns
+    parameter T_WR   = 2,      // tDPL 14 ns, write recovery before auto-precharge
+    parameter T_MRD  = 2,      // 14 ns
+    parameter T_INIT = 20000,  // 200 us
     parameter T_REFI = 781     // 7.81 us
 ) (
     input  wire        clk,

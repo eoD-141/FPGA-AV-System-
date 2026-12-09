@@ -5,12 +5,11 @@
 # clk_sdram = PLL c2, 100 MHz. DRAM_CLK = PLL c3, 100 MHz, -3000 ps, so the
 # chip's clock edge comes 3 ns before ours.
 #
-# SDRAM numbers used below (ns): tIS = tDS = 1.5 (input setup), tIH = tDH =
-# 0.8 (input hold), tAC = 5.4 (access time, CL 3), tOH = 2.7 (output hold).
-# These are typical -7 grade SDR SDRAM values. They were NOT read from the
-# chip's datasheet while this was written: check them against the datasheet
-# in the DE10-Lite System CD (\Datasheets\SDRAM). Board trace delays are
-# taken as 0 (short, matched traces).
+# SDRAM numbers used below (ns), from the ISSI IS42S16320D datasheet AC
+# table (p. 20), same for the -6 and -7 grades: tAS = tCMS = tDS = 1.5
+# (input setup), tAH = tCMH = tDH = 0.8 (input hold), tAC = 5.4 (access
+# time, CL 3), tOH = 2.7 (output hold). Board trace delays are taken as 0
+# (short, matched traces).
 # ============================================================================
 
 # 1. Clocks
