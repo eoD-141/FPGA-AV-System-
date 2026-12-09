@@ -105,9 +105,3 @@ Each module has a self-checking testbench in `tb/`. The testbenches compare outp
 ## Status
 
 All modules are written and pass their self-checking testbenches in simulation, including a full-design loopback (`bash scripts/run_all_tests.sh`). Quartus compilation and board tests are next. See [docs/STATUS.md](docs/STATUS.md) for every PASS line and the items still to check on hardware.
-
-## Background
-
-This project was built for a computer networks course at the German International University (GIU).
-
-
