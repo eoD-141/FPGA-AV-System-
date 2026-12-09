@@ -1,4 +1,4 @@
-# # Video Stream Transmission between FPGAs
+# Video Stream Transmission between FPGAs
 
 Live video streamed between two **Terasic DE10-Lite** (Intel MAX 10) boards over a custom **Ethernet II / IPv4 / UDP** stack written entirely in Verilog. There is no soft processor, no PHY chip and no PC in the data path. Every protocol layer is implemented as hardware logic on the FPGA.
 
