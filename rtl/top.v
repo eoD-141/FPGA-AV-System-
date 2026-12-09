@@ -9,6 +9,8 @@
 //   GPIO[20..25] -> mii_rx -> mac_rx -> udp_ip_rx -> frame_buffer_rx -> VGA
 // Monitoring: perf_monitor (timestamp, throughput, latency), stats_display.
 //
+// LEDs: 0 link up, 1 sending, 2 receiving, 3 any error, 4 link clock present,
+//   5 line missing, 6 sender late, 7 receive FIFO overflow, 9-8 = SW3-2.
 // Controls
 //   KEY0   reset                          KEY1   clear the counters
 //   SW1-0  video source (bars, gradient, square, image)
@@ -122,6 +124,7 @@ module top #(
     wire [19:0] tput_bcd, lat_bcd;
     wire        ev_byte, ev_fcs, ev_mac, ev_size, ev_rx, link_up;
     wire        frame_ok, ip_err, udp_drop, line_missing, tx_active;
+    wire        late, link_clk_ok, fifo_overflow, fb_overflow;   // diagnostics, LEDR7-4
 
     perf_monitor u_perf (
         .clk(clk_sys), .rst(rst_sys), .rx_byte(ev_byte), .latency(latency), .latency_valid(latency_valid),
@@ -131,14 +134,17 @@ module top #(
     stats_display u_stats (
         .clk(clk_sys), .rst(rst_sys), .frame_ok(frame_ok), .fcs_err(ev_fcs), .mac_drop(ev_mac),
         .size_err(ev_size), .rx_err(ev_rx), .ip_err(ip_err), .udp_drop(udp_drop),
-        .link_up(link_up), .tx_active(tx_active), .tput_bcd(tput_bcd), .lat_bcd(lat_bcd),
+        .link_up(link_up), .tx_active(tx_active),
+        .link_clk_ok(link_clk_ok), .line_missing(line_missing), .tx_late(late),
+        .rx_overflow(fifo_overflow | fb_overflow),
+        .tput_bcd(tput_bcd), .lat_bcd(lat_bcd),
         .disp_sel(disp_sel), .clear(clear_n),
         .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5), .LEDR(LEDR));
 
     // ------------------------------------------------------------------------
     // Sending path
     // ------------------------------------------------------------------------
-    wire        line_ready, line_taken, new_frame, late;
+    wire        line_ready, line_taken, new_frame;
     wire [6:0]  line_num;
     wire [15:0] frame_id;
     line_scheduler u_sched (
@@ -189,7 +195,7 @@ module top #(
     // Receiving path
     // ------------------------------------------------------------------------
     wire [7:0] mii_byte;
-    wire       mii_valid, mii_first, mii_last, link_clk_ok, fifo_overflow;
+    wire       mii_valid, mii_first, mii_last;
     mii_rx u_mii_rx (
         .eth_rx_clk(eth_rx_clk), .eth_rx_dv(GPIO[21]), .eth_rxd(GPIO[25:22]), .rst_link(rst_link),
         .clk(clk_sys), .rst(rst_sys), .out_byte(mii_byte), .out_valid(mii_valid),
@@ -225,7 +231,7 @@ module top #(
 
     wire [3:0] fb_r, fb_g, fb_b, pv_r, pv_g, pv_b;
     wire       fb_hs, fb_vs, pv_hs, pv_vs;
-    wire       fb_overflow;                  // SDRAM mode: a pixel found the write FIFO full
+    // fb_overflow (declared above): SDRAM mode, a pixel found the write FIFO full
 
     generate if (SDRAM_MODE != 0) begin : g_sdram
         wire [24:0] avm_address;

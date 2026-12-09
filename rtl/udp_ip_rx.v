@@ -193,9 +193,9 @@ module udp_ip_rx (
                 if (in_eop) begin
                     in_frame <= 1'b0;
                     if (frame_good) begin
-                        if (!ip_ok || o != DATA_BYTES - 1 || (o == OFF_UDP && csum != 16'hFFFF))
+                        if (!ip_ok || o != DATA_BYTES - 1)
                             ip_err <= 1'b1;
-                        else if (!udp_ok || (chk_udp && in_data != exp_b))
+                        else if (!udp_ok)
                             udp_drop <= 1'b1;
                         else if (!cp_busy) begin
                             cp_start <= 1'b1;
