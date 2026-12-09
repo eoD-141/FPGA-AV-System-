@@ -2,9 +2,9 @@
 // sdram_frame_store.v  --  Optional frame storage in the 64 MB SDRAM
 //                          (Andrew, Wave 3 row 16; used in Wave 5 row 21).
 //
-// The SDRAM itself is driven by Intel's "SDRAM Controller" IP in a Platform
-// Designer system (clocked by clk_sdram, Avalon-MM slave exported); this
-// module is the Avalon-MM master in front of it. One pixel per 16-bit word,
+// The SDRAM itself is driven by rtl/sdram_ctrl.v (clocked by clk_sdram,
+// Avalon-MM slave; Quartus 25.1 no longer has Intel's SDRAM Controller IP);
+// this module is the Avalon-MM master in front of it. One pixel per 16-bit word,
 // word address = {buffer[1:0], line*160 + x}.
 //
 // Write port (clk_sys): wr_en, wr_buf, wr_addr, wr_pixel; wr_ready = 0 means
@@ -22,7 +22,8 @@
 // cycles (6.4 us), far less than the 4 VGA lines (128 us) it is shown on.
 // ============================================================================
 module sdram_frame_store #(
-    parameter READ_GAP = 4
+    parameter READ_GAP     = 4,
+    parameter WR_FIFO_BITS = 6          // Write FIFO depth = 2^WR_FIFO_BITS words
 ) (
     input  wire        clk_sys,
     input  wire        rst_sys,
@@ -63,7 +64,7 @@ module sdram_frame_store #(
     wire [28:0] wf_q;                         // {buf, addr, pixel}
     reg         wf_pop;
     assign wr_ready = !wf_full;
-    async_fifo #(.WIDTH(29), .ADDR_BITS(6)) u_wf (
+    async_fifo #(.WIDTH(29), .ADDR_BITS(WR_FIFO_BITS)) u_wf (
         .wr_clk(clk_sys), .wr_rst(rst_sys), .wr_en(wr_en && !wf_full), .wr_data({wr_buf, wr_addr, wr_pixel}),
         .full(wf_full), .overflow(),
         .rd_clk(clk_sdram), .rd_rst(rst_sdram), .rd_en(wf_pop), .rd_data(wf_q), .empty(wf_empty));

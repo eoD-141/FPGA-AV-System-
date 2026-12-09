@@ -21,8 +21,9 @@
 // tRCD/tRP 18 ns, tRC 60 ns, tRAS 42 ns, tDPL 14 ns, tMRD 14 ns, 200 us
 // power-up wait, 8192 refreshes per 64 ms.
 //
-// Storage: 64 K words, indexed by {bank, row[3:0], col}. Testbenches only use
-// addresses whose row[12:4] = 0, so nothing aliases.
+// Storage: 4 banks x 2^ROW_BITS rows x 1024 words, indexed by {bank,
+// row[ROW_BITS-1:0], col}; an access to a higher row is reported as an error,
+// so nothing aliases. ROW_BITS = 4 (64 K words) by default.
 // ============================================================================
 `timescale 1ns/1ps
 module sdram_model #(
@@ -34,7 +35,8 @@ module sdram_model #(
     parameter T_WR   = 2,      // tDPL 14 ns, write recovery before auto-precharge
     parameter T_MRD  = 2,      // 14 ns
     parameter T_INIT = 20000,  // 200 us
-    parameter T_REFI = 781     // 7.81 us
+    parameter T_REFI = 781,    // 7.81 us
+    parameter ROW_BITS = 4     // Rows modelled (storage = 4 banks x 2^ROW_BITS rows x 1024 words)
 ) (
     input  wire        clk,
     input  wire        cke,
@@ -48,9 +50,10 @@ module sdram_model #(
     integer cyc = 0;
     integer reads = 0, writes = 0, refreshes = 0;
 
-    reg [15:0] mem [0:65535];
+    localparam MEM_WORDS = 4 * (1 << ROW_BITS) * 1024;
+    reg [15:0] mem [0:MEM_WORDS-1];
     integer i;
-    initial for (i = 0; i < 65536; i = i + 1) mem[i] = 16'hxxxx;
+    initial for (i = 0; i < MEM_WORDS; i = i + 1) mem[i] = 16'hxxxx;
 
     // Bank state
     reg        open_   [0:3];
@@ -81,7 +84,7 @@ module sdram_model #(
     endtask
 
     wire [3:0]  cmd = {cs_n, ras_n, cas_n, we_n};
-    wire [15:0] idx = {ba, row_[ba][3:0], addr[9:0]};
+    wire [ROW_BITS+11:0] idx = {ba, row_[ba][ROW_BITS-1:0], addr[9:0]};
 
     always @(posedge clk) begin
         cyc = cyc + 1;
@@ -108,7 +111,7 @@ module sdram_model #(
                 if (!open_[ba]) err("READ/WRITE on a closed bank");
                 if (cyc - t_act[ba] < T_RCD) err("READ/WRITE too soon after ACTIVATE (tRCD)");
                 if (addr[12:11] != 2'b00) err("column address bits A12/A11 not 0");
-                if (row_[ba][12:4] != 0) err("row outside the modelled range");
+                if ((row_[ba] >> ROW_BITS) != 0) err("row outside the modelled range");
                 if (cmd == 4'b0100) begin
                     writes = writes + 1;
                     if (!dqm[0]) mem[idx][7:0]  = dq[7:0];

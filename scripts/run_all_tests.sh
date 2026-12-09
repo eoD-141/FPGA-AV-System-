@@ -47,6 +47,7 @@ add tb_sdram_ctrl       "$IV -o tb_sdram_ctrl.vvp $ROOT/tb/tb_sdram_ctrl.v $ROOT
 if [ "${1:-}" != "quick" ]; then
 add tb_frame_buffer_rx   "$IV -o tb_frame_buffer_rx.vvp $ROOT/tb/tb_frame_buffer_rx.v $R/frame_buffer_rx.v $R/vga_timing.v $R/dpram_2clk.v $R/sync_2ff.v $R/reset_sync.v"
 add tb_top_loopback      "$IV -DSIM_FAST_LINES -o tb_top_loopback.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v"
+add tb_top_loopback_sdram "$IV -DSIM_LINE_CLKS=3000 -DTB_SDRAM -o tb_top_loopback_sdram.vvp $ROOT/tb/tb_top_loopback.v $ROOT/tb/sdram_model.v $R/*.v $R/ip/*.v"
 fi
 
 pass=0; fail=0

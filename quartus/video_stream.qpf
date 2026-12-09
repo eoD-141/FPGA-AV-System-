@@ -30,3 +30,4 @@ DATE = "21:47:15  December 08, 2026"
 
 PROJECT_REVISION = "video_stream"
 PROJECT_REVISION = "sdram_test"
+PROJECT_REVISION = "video_stream_sdram"

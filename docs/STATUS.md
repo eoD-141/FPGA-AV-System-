@@ -3,11 +3,11 @@
 Every module in the hand-off document (v2.2, Section 2) now exists in `rtl/` and has a self-checking testbench in `tb/`. One command runs them all:
 
 ```bash
-bash scripts/run_all_tests.sh          # all 22 checks, about 6 minutes
-bash scripts/run_all_tests.sh quick    # skips the two long display/system tests
+bash scripts/run_all_tests.sh          # all 23 checks, about 10 minutes
+bash scripts/run_all_tests.sh quick    # skips the three long display/system tests
 ```
 
-Last result (Icarus Verilog 12.0): **21 passed, 0 failed** (before `tb_sdram_ctrl` was added; that one passes in Questa 25.1).
+Last result (Icarus Verilog 12.0, 9 Dec): **23 passed, 0 failed**.
 
 ## Modules, owners and PASS lines
 
@@ -35,6 +35,7 @@ Last result (Icarus Verilog 12.0): **21 passed, 0 failed** (before `tb_sdram_ctr
 | sdram_frame_store, sdram_mem_test | Andrew | tb_sdram_frame_store (Avalon memory model) | `tb_sdram_frame_store: errors=0 -> PASS` |
 | sdram_ctrl, sdram_test_top, sdram_test.sdc | Andrew | tb_sdram_ctrl (checking SDRAM model + sdram_mem_test) | `tb_sdram_ctrl: errors=0 -> PASS` |
 | top.v, top.sdc, Quartus project | Omar / Eyad | tb_top_loopback (whole design, jumpers modelled) | `tb_top_loopback: errors=0 -> PASS` |
+| frame_buffer_sdram, SDRAM mode of top.v (row 21) | Adham / Andrew | tb_top_loopback_sdram (whole design, frames in the checking SDRAM model) | `tb_top_loopback_sdram: errors=0 -> PASS` |
 
 `tb_top_loopback` is Wave 3 rows 14 and 15 in simulation: video is sent, received, checked and shown, a whole VGA picture is compared pixel by pixel with the colour bars, and with SW4 on (1 frame in 10) the FCS errors are counted while the picture stays correct. Its line period is shortened with `SIM_FAST_LINES` so whole frames fit in a short run; every other number is the real one.
 
@@ -48,7 +49,7 @@ The pictures from `tb_video_source` (bars, gradient, square, stored image) are w
 2. **PLL (Zeyad): done.** `DRAM_CLK_PHASE_PS` = -3000 ps (DRAM_CLK leads clk_sdram by 3 ns at 100 MHz). Source: Intel's University Program "System and SDRAM Clocks" IP shipped with Quartus 25.1std, set for MAX 10 / DE10-Lite: `ip/altera/university_program/clocks/altera_up_altpll/altera_up_altpll_hw.tcl` lines 333-340 (100 MHz, `PHASE_SHIFT -3000`), applied to its SDRAM clock output in `hdl/altera_up_altpll.v` line 149. Terasic's own demo (`DE10_LITE_SDRAM_RTL_Test.par`) was not opened; if a teammate has the System CD, compare its PLL with this value.
 3. **Forwarded clock (Zeyad):** `rtl/ip/ddr_clk_out.v` uses `altddio_out`; Quartus 25.1std accepts it for MAX 10 (it becomes a DDIO output register on GPIO[0]). If a later version refuses it, either replace it with a GPIO Lite DDR output from the IP Catalog, or define the macro `TX_CLK_PLAIN` (the file says how).
 4. **DCFIFO (Zeyad):** `rtl/ip/tx_dcfifo.v` instantiates Intel's `dcfifo` directly with the wizard's settings (512 × 10, show-ahead). Simulation uses `async_fifo` in its place.
-5. **SDRAM (Andrew): controller and memory test written, board test still to do.** Quartus 25.1 no longer ships the Platform Designer "SDRAM Controller Intel FPGA IP" (`altera_avalon_new_sdram_controller` is listed as outdated IP), so `rtl/sdram_ctrl.v` is our own controller with the same Avalon-MM port set (close-page, CAS 3, burst 1, auto-refresh every 7 us). `tb/tb_sdram_ctrl.v` checks it against `tb/sdram_model.v`, which flags any timing or sequencing violation, and runs `sdram_mem_test` on it (`tb_sdram_ctrl: errors=0 -> PASS`, run with Questa 25.1). The board test is the `sdram_test` revision of `quartus/video_stream.qpf` (Integration guide, Part E3). **Datasheet check: done.** The controller's timing parameters, the checking model and the I/O numbers in `constraints/sdram_test.sdc` were compared with the ISSI IS42S16320D datasheet (AC table p. 20, initialisation p. 23-24), taking the worse of the -6 and -7 grades: every controller wait meets or exceeds it (tRCD/tRP 30 ns vs 18, tRC 80 vs 60, tMRD 30 vs 14, refresh every 7.0 us vs 7.81 us, 250 us power-up vs 200 us), and the SDC values match the table exactly. The DE10-Lite manual and schematic only say "32Mx16"; the IS42S16320D part name comes from board users (LiteX DE10-Lite target), so the marking on chip U4 is worth a glance. SDRAM mode is still not wired into `top.v` (row 21 comes after row 19).
+5. **SDRAM (Andrew): controller and memory test written, board test still to do.** Quartus 25.1 no longer ships the Platform Designer "SDRAM Controller Intel FPGA IP" (`altera_avalon_new_sdram_controller` is listed as outdated IP), so `rtl/sdram_ctrl.v` is our own controller with the same Avalon-MM port set (close-page, CAS 3, burst 1, auto-refresh every 7 us). `tb/tb_sdram_ctrl.v` checks it against `tb/sdram_model.v`, which flags any timing or sequencing violation, and runs `sdram_mem_test` on it (`tb_sdram_ctrl: errors=0 -> PASS`, run with Questa 25.1). The board test is the `sdram_test` revision of `quartus/video_stream.qpf` (Integration guide, Part E3). **Datasheet check: done.** The controller's timing parameters, the checking model and the I/O numbers in `constraints/sdram_test.sdc` were compared with the ISSI IS42S16320D datasheet (AC table p. 20, initialisation p. 23-24), taking the worse of the -6 and -7 grades: every controller wait meets or exceeds it (tRCD/tRP 30 ns vs 18, tRC 80 vs 60, tMRD 30 vs 14, refresh every 7.0 us vs 7.81 us, 250 us power-up vs 200 us), and the SDC values match the table exactly. The DE10-Lite manual and schematic only say "32Mx16"; the IS42S16320D part name comes from board users (LiteX DE10-Lite target), so the marking on chip U4 is worth a glance. **SDRAM mode (row 21): wired, simulated.** `top.v` parameter `SDRAM_MODE = 1` (revision `video_stream_sdram`, Integration guide Part E4) replaces `frame_buffer_rx` with `frame_buffer_sdram` + `sdram_frame_store` + `sdram_ctrl`; `tb_top_loopback_sdram` passes with 0 SDRAM model errors and 0 dropped pixels. With `SDRAM_MODE = 0` the SDRAM pins are held idle. Board test after row 19.
 6. **Header pin numbers (Zeyad, handbook 8.8):** `quartus/video_stream.qsf` uses the Terasic System Builder FPGA pin locations for `GPIO[0..35]`. The physical 2×20 header pin numbers in `docs/integration.md` still need Zeyad's check.
 
 ## Decisions taken while writing (for the integration lead to confirm)

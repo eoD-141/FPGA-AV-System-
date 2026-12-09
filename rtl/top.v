@@ -22,10 +22,18 @@
 //
 // Clocks: clk_sys 50 MHz (pin), clk_eth_tx 25 MHz (PLL c0), clk_pix 25 MHz
 // (PLL c1), clk_eth_rx (GPIO[20], from the other board). Every crossing uses
-// the shared modules (cdc_and_fifo_usage.md). The SDRAM (PLL c2/c3) is only
-// used in SDRAM mode, which is not part of this top level.
+// the shared modules (cdc_and_fifo_usage.md). clk_sdram 100 MHz (PLL c2) and
+// DRAM_CLK (PLL c3, -3000 ps) are used in SDRAM mode.
+//
+// SDRAM mode (Wave 5 row 21): parameter SDRAM_MODE = 1 (Quartus revision
+// video_stream_sdram) keeps the three received frames in the SDRAM
+// (frame_buffer_sdram + sdram_ctrl) instead of M9K blocks (frame_buffer_rx).
+// Everything else, including every switch, works the same. With
+// SDRAM_MODE = 0 the SDRAM pins are held idle (CKE low, no commands).
 // ============================================================================
-module top (
+module top #(
+    parameter SDRAM_MODE = 0
+) (
     input  wire        MAX10_CLK1_50,
     input  wire [1:0]  KEY,
     input  wire [9:0]  SW,
@@ -36,7 +44,19 @@ module top (
     output reg  [3:0]  VGA_B = 4'd0,
     output reg         VGA_HS = 1'b1,
     output reg         VGA_VS = 1'b1,
-    inout  wire [35:0] GPIO
+    inout  wire [35:0] GPIO,
+    // SDRAM (used only when SDRAM_MODE = 1)
+    output wire [12:0] DRAM_ADDR,
+    output wire [1:0]  DRAM_BA,
+    output wire        DRAM_CAS_N,
+    output wire        DRAM_CKE,
+    output wire        DRAM_CLK,
+    output wire        DRAM_CS_N,
+    inout  wire [15:0] DRAM_DQ,
+    output wire        DRAM_LDQM,
+    output wire        DRAM_RAS_N,
+    output wire        DRAM_UDQM,
+    output wire        DRAM_WE_N
 );
     `include "project_params.vh"
 
@@ -54,11 +74,12 @@ module top (
 
     wire eth_rx_clk = GPIO[20];
     wire arst_n     = KEY[0] & pll_locked;
-    wire rst_sys, rst_tx, rst_pix, rst_link;
+    wire rst_sys, rst_tx, rst_pix, rst_link, rst_sdram;
     reset_sync u_rst_sys  (.clk(clk_sys),    .arst_n(arst_n), .rst(rst_sys));
     reset_sync u_rst_tx   (.clk(clk_eth_tx), .arst_n(arst_n), .rst(rst_tx));
     reset_sync u_rst_pix  (.clk(clk_pix),    .arst_n(arst_n), .rst(rst_pix));
     reset_sync u_rst_link (.clk(eth_rx_clk), .arst_n(arst_n), .rst(rst_link));
+    reset_sync u_rst_sdram(.clk(clk_sdram),  .arst_n(arst_n), .rst(rst_sdram));
 
     // ------------------------------------------------------------------------
     // Buttons and switches (asynchronous): one sync_2ff per bit and clock
@@ -204,12 +225,53 @@ module top (
 
     wire [3:0] fb_r, fb_g, fb_b, pv_r, pv_g, pv_b;
     wire       fb_hs, fb_vs, pv_hs, pv_vs;
-    frame_buffer_rx u_fb (
-        .clk_sys(clk_sys), .rst_sys(rst_sys), .wr_en(fb_wr_en), .wr_addr(fb_wr_addr), .wr_pixel(fb_wr_pixel),
-        .frame_commit(frame_commit), .link_up(link_up),
-        .clk_pix(clk_pix), .rst_pix(rst_pix), .h(h), .v(v), .hsync(hsync), .vsync(vsync), .visible(visible),
-        .test_mode(SW[7]),
-        .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
+    wire       fb_overflow;                  // SDRAM mode: a pixel found the write FIFO full
+
+    generate if (SDRAM_MODE != 0) begin : g_sdram
+        wire [24:0] avm_address;
+        wire        avm_write, avm_read, avm_readdatavalid, avm_waitrequest;
+        wire [15:0] avm_writedata, avm_readdata;
+        wire [1:0]  avm_byteenable, dqm;
+        wire        sdram_ready;
+
+        frame_buffer_sdram u_fb (
+            .clk_sys(clk_sys), .rst_sys(rst_sys), .wr_en(fb_wr_en), .wr_addr(fb_wr_addr), .wr_pixel(fb_wr_pixel),
+            .frame_commit(frame_commit), .link_up(link_up), .sdram_ready(sdram_ready), .wr_overflow(fb_overflow),
+            .clk_sdram(clk_sdram), .rst_sdram(rst_sdram),
+            .avm_address(avm_address), .avm_write(avm_write), .avm_writedata(avm_writedata),
+            .avm_byteenable(avm_byteenable), .avm_read(avm_read), .avm_readdata(avm_readdata),
+            .avm_readdatavalid(avm_readdatavalid), .avm_waitrequest(avm_waitrequest),
+            .clk_pix(clk_pix), .rst_pix(rst_pix), .h(h), .v(v), .hsync(hsync), .vsync(vsync), .visible(visible),
+            .test_mode(SW[7]),
+            .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
+
+        sdram_ctrl u_sdram (
+            .clk(clk_sdram), .rst(rst_sdram),
+            .avs_address(avm_address), .avs_read(avm_read), .avs_write(avm_write),
+            .avs_writedata(avm_writedata), .avs_byteenable(avm_byteenable),
+            .avs_waitrequest(avm_waitrequest), .avs_readdata(avm_readdata),
+            .avs_readdatavalid(avm_readdatavalid), .init_done(sdram_ready),
+            .sdram_addr(DRAM_ADDR), .sdram_ba(DRAM_BA), .sdram_cs_n(DRAM_CS_N),
+            .sdram_ras_n(DRAM_RAS_N), .sdram_cas_n(DRAM_CAS_N), .sdram_we_n(DRAM_WE_N),
+            .sdram_cke(DRAM_CKE), .sdram_dqm(dqm), .sdram_dq(DRAM_DQ));
+        assign DRAM_LDQM = dqm[0];
+        assign DRAM_UDQM = dqm[1];
+        assign DRAM_CLK  = clk_dram_pin;
+    end else begin : g_m9k
+        frame_buffer_rx u_fb (
+            .clk_sys(clk_sys), .rst_sys(rst_sys), .wr_en(fb_wr_en), .wr_addr(fb_wr_addr), .wr_pixel(fb_wr_pixel),
+            .frame_commit(frame_commit), .link_up(link_up),
+            .clk_pix(clk_pix), .rst_pix(rst_pix), .h(h), .v(v), .hsync(hsync), .vsync(vsync), .visible(visible),
+            .test_mode(SW[7]),
+            .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
+        assign fb_overflow = 1'b0;
+        // SDRAM idle: CKE low, command inhibit, no clock, data bus not driven
+        assign DRAM_ADDR = 13'd0;  assign DRAM_BA = 2'd0;
+        assign DRAM_CS_N = 1'b1;   assign DRAM_RAS_N = 1'b1; assign DRAM_CAS_N = 1'b1; assign DRAM_WE_N = 1'b1;
+        assign DRAM_CKE  = 1'b0;   assign DRAM_CLK = 1'b0;
+        assign DRAM_LDQM = 1'b1;   assign DRAM_UDQM = 1'b1;
+        assign DRAM_DQ   = 16'bz;
+    end endgenerate
 
     preview u_preview (
         .clk_pix(clk_pix), .rst(rst_pix), .src_sel({pix_src1, pix_src0}),
