@@ -13,6 +13,13 @@
 //           counted, the damaged lines never reach the screen (the picture
 //           is still exactly the colour bars), and good frames keep arriving.
 //   The HEX display in mode 00 shows the good-frame count.
+//
+// Compiled with -DTB_SDRAM: the same checks on top #(.SDRAM_MODE(1)), with
+// the received frames kept in sdram_model (the checking SDRAM model, which
+// flags any timing or command-order violation) through sdram_ctrl. Lines come
+// every SIM_LINE_CLKS = 3 000 clocks there, because the controller's
+// close-page accesses (about 15 clk_sdram each) cannot keep up with one line
+// every 1 500 clocks; the real rate (13 889) leaves it about 90 % idle.
 // ============================================================================
 `timescale 1ns/1ps
 module tb_top_loopback;
@@ -25,9 +32,40 @@ module tb_top_loopback;
     wire [35:0] GPIO;
     assign #3 GPIO[25:20] = GPIO[5:0];               // jumper wires, 3 ns
 
-    top dut (.MAX10_CLK1_50(clk), .KEY(KEY), .SW(SW), .LEDR(LEDR),
+    wire [12:0] DRAM_ADDR; wire [1:0] DRAM_BA; wire [15:0] DRAM_DQ;
+    wire DRAM_CAS_N, DRAM_CKE, DRAM_CLK, DRAM_CS_N, DRAM_LDQM, DRAM_RAS_N, DRAM_UDQM, DRAM_WE_N;
+`ifdef TB_SDRAM
+    localparam SDRAM_MODE = 1;
+    localparam NAME = "tb_top_loopback_sdram";
+`else
+    localparam SDRAM_MODE = 0;
+    localparam NAME = "tb_top_loopback";
+`endif
+    top #(.SDRAM_MODE(SDRAM_MODE)) dut (.MAX10_CLK1_50(clk), .KEY(KEY), .SW(SW), .LEDR(LEDR),
         .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5),
-        .VGA_R(R), .VGA_G(G), .VGA_B(B), .VGA_HS(HS), .VGA_VS(VS), .GPIO(GPIO));
+        .VGA_R(R), .VGA_G(G), .VGA_B(B), .VGA_HS(HS), .VGA_VS(VS), .GPIO(GPIO),
+        .DRAM_ADDR(DRAM_ADDR), .DRAM_BA(DRAM_BA), .DRAM_CAS_N(DRAM_CAS_N), .DRAM_CKE(DRAM_CKE),
+        .DRAM_CLK(DRAM_CLK), .DRAM_CS_N(DRAM_CS_N), .DRAM_DQ(DRAM_DQ), .DRAM_LDQM(DRAM_LDQM),
+        .DRAM_RAS_N(DRAM_RAS_N), .DRAM_UDQM(DRAM_UDQM), .DRAM_WE_N(DRAM_WE_N));
+
+`ifdef TB_SDRAM
+    // Ideal-clock model on clk_sdram (see sdram_model.v). Frames use word
+    // addresses up to {3, 19199} = 117 503, i.e. rows 0..114 of bank 0.
+    sdram_model #(.ROW_BITS(7)) chip (.clk(dut.clk_sdram), .cke(DRAM_CKE), .cs_n(DRAM_CS_N),
+        .ras_n(DRAM_RAS_N), .cas_n(DRAM_CAS_N), .we_n(DRAM_WE_N), .ba(DRAM_BA), .addr(DRAM_ADDR),
+        .dqm({DRAM_UDQM, DRAM_LDQM}), .dq(DRAM_DQ));
+    wire [31:0] model_errors = chip.errors;
+`else
+    wire [31:0] model_errors = 0;
+    always @(posedge clk) if (DRAM_CKE !== 1'b0 || DRAM_CS_N !== 1'b1) begin
+        $display("ERROR: SDRAM pins not idle with SDRAM_MODE = 0"); $finish;
+    end
+`endif
+    integer n_ovf = 0;
+    always @(posedge clk) if (dut.fb_overflow) begin
+        if (n_ovf == 0) $display("ERROR: first pixel dropped at the SDRAM write FIFO at %0t ns", $time / 1000);
+        n_ovf = n_ovf + 1;
+    end
 
     integer n_ok = 0, n_fcs = 0, n_ip = 0, n_udp = 0, n_miss = 0, n_other = 0, errors = 0;
     always @(posedge clk) begin
@@ -103,8 +141,14 @@ module tb_top_loopback;
         end
         $display("  part 2: injection on -> %0d FCS errors caught, %0d good frames, line_missing=%0d", n_fcs - fcs0, n_ok - ok0, n_miss);
         check_one_picture;
-        $display("tb_top_loopback: errors=%0d -> %s", errors, errors ? "FAIL" : "PASS");
+        if (n_ovf || model_errors) begin
+            errors = errors + 1; $display("ERROR: %0d pixels dropped at the SDRAM write FIFO, %0d SDRAM model errors", n_ovf, model_errors);
+        end
+`ifdef TB_SDRAM
+        $display("  SDRAM: %0d writes, %0d reads, %0d refreshes, %0d model errors, %0d dropped pixels", chip.writes, chip.reads, chip.refreshes, model_errors, n_ovf);
+`endif
+        $display("%0s: errors=%0d -> %s", NAME, errors, errors ? "FAIL" : "PASS");
         $finish;
     end
-    initial begin #400_000_000; $display("tb_top_loopback: TIMEOUT ok=%0d fcs=%0d -> FAIL", n_ok, n_fcs); $finish; end
+    initial begin #800_000_000; $display("%0s: TIMEOUT ok=%0d fcs=%0d -> FAIL", NAME, n_ok, n_fcs); $finish; end
 endmodule

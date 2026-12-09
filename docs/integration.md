@@ -185,7 +185,36 @@ Then hand row 14 to Omar, as the sequence says.
 3. Compile. Check 0 errors, no negative slack and no unconstrained paths. See `docs/STATUS.md`, "Not yet checked", for the items to look at first.
 4. Single board: jumpers as in Part C2, `SW8` up. The monitor shows the received video; `SW3-2 = 00` shows the good-frame count on the HEX displays.
 5. Two boards: Board A `SW9` down, Board B `SW9` up, `SW8` down on both. Board A `GPIO[0..5]` → Board B `GPIO[20..25]`, plus ground wires.
-6. Simulation of the whole design first: `bash scripts/run_all_tests.sh` (last line `=== 21 passed, 0 failed ===`).
+6. Simulation of the whole design first: `bash scripts/run_all_tests.sh` (last line `=== 23 passed, 0 failed ===`).
+
+## Part E3: SDRAM memory test on the board (Wave 2, row 13; about 1 hour)
+
+1. Open `quartus/video_stream.qpf` and pick the revision `sdram_test` (Project → Revisions), or from a command line in `quartus/`:
+   `quartus_sh --flow compile video_stream -c sdram_test`
+   Check 0 errors, no negative slack and no unconstrained paths.
+2. Program `quartus/output_files/sdram_test.sof`. No wires are needed: it only uses the board's SDRAM, KEY0, the LEDs and the HEX displays.
+3. Press and release KEY0. The test writes a pattern over the whole 64 MB chip (every word but the last), reads it back and compares, then repeats with a new pattern. One pass takes under a second.
+   - LEDR0 on: the first pass was clean, and it stays on while every pass is clean.
+   - LEDR1 on: a wrong value was read (it stays on until KEY0).
+   - LEDR9..2 and HEX3..HEX0: number of completed passes (hexadecimal).
+4. Leave it running for one hour. Done when LEDR1 never came on and the pass count kept going up. Take a photo of the HEX displays for the report.
+5. If LEDR1 comes on: first check `DRAM_CLK_PHASE_PS` in `rtl/ip/pll.v` against Terasic's SDRAM demo, then the marking on chip U4: the timing values at the top of `rtl/sdram_ctrl.v` were checked against the ISSI IS42S16320D datasheet.
+6. Simulation first: `tb_sdram_ctrl` (in `scripts/run_all_tests.sh`), or with Questa:
+   `vlog +define+SIMULATION rtl/sdram_ctrl.v rtl/sdram_mem_test.v tb/sdram_model.v tb/tb_sdram_ctrl.v` then `vsim -c tb_sdram_ctrl -do "run -all; quit"`.
+   Last line `tb_sdram_ctrl: errors=0 -> PASS`.
+
+## Part E4: SDRAM mode (Wave 5 row 21; only after row 19 works)
+
+SDRAM mode is the full design with the three received frames kept in the SDRAM instead of the M9K blocks. It is a build option, not a switch (all ten switches are already used): `top.v` has a parameter `SDRAM_MODE`, and the revision `video_stream_sdram` sets it to 1. Every switch, button, LED and HEX readout works as in Part E2.
+
+1. Pass the SDRAM memory test first (Part E3).
+2. In `quartus/video_stream.qpf` pick the revision `video_stream_sdram`, or from `quartus/`:
+   `quartus_sh --flow compile video_stream -c video_stream_sdram`
+   Check 0 errors, no negative slack and no unconstrained paths.
+3. Program `quartus/output_files/video_stream_sdram.sof` and test exactly as Part E2, steps 4 and 5. The picture must look the same as with `video_stream.sof`.
+4. After KEY0 the SDRAM needs 250 us to start; the first frame after that is not shown (it was partly written before the SDRAM was ready).
+5. Simulation first: `tb_top_loopback_sdram` (in `scripts/run_all_tests.sh`) runs the same checks as `tb_top_loopback` with the frames stored in the checking SDRAM model. Last line `tb_top_loopback_sdram: errors=0 -> PASS`.
+6. Keep `video_stream.qsf` and `video_stream_sdram.qsf` in step: the second is the first plus `set_parameter -name SDRAM_MODE 1`.
 
 ## Part F: Merging rules
 

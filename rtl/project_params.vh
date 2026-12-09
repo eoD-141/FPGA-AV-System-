@@ -117,7 +117,9 @@ localparam [31:0] CRC_RESIDUE  = 32'hDEBB20E3;  // Register value after data + c
 
 // ---- Video sending rate ----
 // 50 MHz / (30 frames/s * 120 lines) = 13,888.9 clk_sys cycles between lines (rounded up).
-`ifdef SIM_FAST_LINES
+`ifdef SIM_LINE_CLKS
+localparam        LINE_PERIOD_CLKS = `SIM_LINE_CLKS;   // System simulation only (tb_top_loopback in SDRAM mode)
+`elsif SIM_FAST_LINES
 localparam        LINE_PERIOD_CLKS = 1_500;     // System simulation only: 9x faster frames (a frame needs ~1 260 clocks)
 `else
 localparam        LINE_PERIOD_CLKS = 13_889;    // Used by Andrew's line_scheduler

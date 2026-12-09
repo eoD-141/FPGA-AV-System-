@@ -4,7 +4,8 @@
 # Clocks (cdc_and_fifo_usage.md):
 #   clk_sys     50 MHz   MAX10_CLK1_50 pin
 #   clk_eth_tx  25 MHz   PLL c0           clk_pix  25 MHz  PLL c1
-#   clk_sdram  100 MHz   PLL c2           DRAM_CLK 100 MHz PLL c3 (not used by top.v)
+#   clk_sdram  100 MHz   PLL c2           DRAM_CLK 100 MHz PLL c3, -3000 ps
+#   (c2/c3 exist only with SDRAM_MODE = 1, revision video_stream_sdram)
 #   clk_eth_rx ~25 MHz   GPIO[20], forwarded by the other board
 # Every path between two of these clocks goes through sync_2ff, async_fifo,
 # the DCFIFO or the hold-and-toggle pattern, so the clocks are declared
@@ -17,12 +18,17 @@ create_clock -name clk_eth_rx -period 40.000 [get_ports {GPIO[20]}]
 derive_pll_clocks
 derive_clock_uncertainty
 
-# PLL outputs, whatever path Quartus gives the PLL instance. top.v does not
-# use c2/c3 yet (SDRAM mode comes later), so Quartus removes them and their
+# PLL outputs, whatever path Quartus gives the PLL instance. With
+# SDRAM_MODE = 0 top.v does not use c2/c3, so Quartus removes them and their
 # clocks do not exist; only clocks that exist go into a group.
 set clk_eth_tx [get_clocks {*pll1|clk\[0\]}]
 set clk_pix    [get_clocks {*pll1|clk\[1\]}]
-set clk_sdram  [get_clocks -nowarn {*pll1|clk\[2\] *pll1|clk\[3\]}]
+set sdram_used [expr {[get_collection_size [get_clocks -nowarn {*pll1|clk\[2\]}]] > 0}]
+if {$sdram_used} {
+    create_generated_clock -name sdram_clk_pin \
+        -source [get_pins -compatibility_mode {*pll1|clk[3]}] [get_ports {DRAM_CLK}]
+}
+set clk_sdram  [get_clocks -nowarn {*pll1|clk\[2\] *pll1|clk\[3\] sdram_clk_pin}]
 
 # 2. Unrelated clocks
 set async_groups [list -group [get_clocks {clk_sys}] \
@@ -46,6 +52,21 @@ set_input_delay -clock clk_eth_rx -min -6.0 [get_ports {GPIO[21] GPIO[22] GPIO[2
 #    period (20 ns) later. The skew between six output pins is a few ns, so
 #    these paths are not timed here.
 set_false_path -to [get_ports {GPIO[0] GPIO[1] GPIO[2] GPIO[3] GPIO[4] GPIO[5]}]
+
+# 4b. SDRAM pins (SDRAM_MODE = 1): same numbers and reasoning as
+#     sdram_test.sdc (ISSI IS42S16320D: setup 1.5, hold 0.8, tAC 5.4, tOH
+#     2.7 ns). With SDRAM_MODE = 0 they are constants and not timed.
+if {$sdram_used} {
+    set sdram_out [get_ports {DRAM_ADDR[*] DRAM_BA[*] DRAM_CS_N DRAM_RAS_N DRAM_CAS_N DRAM_WE_N DRAM_LDQM DRAM_UDQM DRAM_DQ[*] DRAM_CKE}]
+    set_output_delay -clock sdram_clk_pin -max  1.5 $sdram_out
+    set_output_delay -clock sdram_clk_pin -min -0.8 $sdram_out
+    set_input_delay  -clock sdram_clk_pin -max  5.4 [get_ports {DRAM_DQ[*]}]
+    set_input_delay  -clock sdram_clk_pin -min  2.7 [get_ports {DRAM_DQ[*]}]
+    set_multicycle_path -setup -end 2 -from [get_clocks {sdram_clk_pin}] -to [get_clocks {*pll1|clk\[2\]}]
+} else {
+    set_false_path -to [get_ports {DRAM_*}]
+    set_false_path -from [get_ports {DRAM_DQ[*]}]
+}
 
 # 5. Slow, asynchronous or human-facing pins (each switch and button goes
 #    through sync_2ff or reset_sync).
