@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPGA Video Link · HMI</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f4f2; --surface-1: #ffffff; --surface-2: #f7f7f5; --line: #e2e2de;
+  --text-primary: #191919; --text-secondary: #666666; --text-muted: #8a8a86;
+  --series-1: #257de0; --accent: #257de0;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --led-off: #d9d6d0; --led-on: #e5322f;
+  --grid: #ececea;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  --sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111111; --surface-1: #191919; --surface-2: #202020; --line: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #777777;
+    --series-1: #338ced; --accent: #338ced;
+    --led-off: #3a3434; --led-on: #ff4a44; --grid: #262626;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: 14px/1.4 var(--sans); }
+header { display: flex; align-items: baseline; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--surface-1); }
+header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+header .sub { color: var(--text-secondary); font-size: 13px; }
+header .clock { margin-left: auto; font: 12px var(--mono); color: var(--text-muted); }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 18px; padding: 18px 24px 32px; }
+.board { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.bhead { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.bhead h2 { margin: 0; font-size: 16px; }
+.bhead .cable { color: var(--text-muted); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { margin-left: auto; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.pill.ok { color: var(--good); border-color: var(--good); }
+.pill.bad { color: var(--critical); border-color: var(--critical); }
+.pill.warn { color: var(--text-primary); border-color: var(--warning); }
+.errbar { padding: 8px 16px; background: color-mix(in srgb, var(--critical) 12%, transparent); color: var(--text-primary); font-size: 13px; border-bottom: 1px solid var(--line); }
+.sec { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.sec:last-child { border-bottom: 0; }
+.sec h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--text-secondary); font-weight: 600; }
+.status { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.st .ic { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; }
+.st.on .ic { background: var(--good); }
+.st.off .ic { background: var(--critical); }
+.st.na .ic { background: var(--text-muted); }
+.leds { display: flex; gap: 6px; align-items: flex-end; margin-top: 10px; }
+.led { display: flex; flex-direction: column; align-items: center; gap: 3px; font: 10px var(--mono); color: var(--text-muted); }
+.led i { width: 12px; height: 18px; border-radius: 3px; background: var(--led-off); display: block; }
+.led.on i { background: var(--led-on); box-shadow: 0 0 6px var(--led-on); }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.kpi { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+.kpi .l { font-size: 12px; color: var(--text-secondary); }
+.kpi .v { font: 600 24px/1.2 var(--mono); margin-top: 2px; }
+.kpi .v small { font: 12px var(--sans); color: var(--text-secondary); margin-left: 3px; }
+.kpi .s { font-size: 11px; color: var(--text-muted); margin-top: 2px; font-family: var(--mono); }
+.charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.chart { position: relative; }
+.chart .t { font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
+.chart svg { width: 100%; height: 90px; display: block; }
+.chart .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; font: 11px var(--mono); white-space: nowrap; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+td, th { padding: 4px 6px; text-align: right; font-family: var(--mono); }
+th { font: 600 11px var(--sans); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid var(--line); }
+td:first-child, th:first-child { text-align: left; font-family: var(--sans); }
+tr.hot td { color: var(--critical); }
+tr.sep td { border-top: 1px solid var(--line); }
+.ctrls { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px 10px; align-items: center; }
+.ctrls .name { font-size: 13px; }
+.ctrls .name small { display: block; color: var(--text-muted); font: 11px var(--mono); }
+.seg { justify-self: start; display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
+.seg button { border: 0; border-right: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); padding: 5px 10px; font: 13px var(--sans); cursor: pointer; }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: var(--surface-2); }
+.seg button.sel { background: var(--accent); color: #fff; }
+.src { font-size: 11px; white-space: nowrap; }
+.src.pc { color: var(--accent); }
+.src.pc a { color: var(--text-secondary); margin-left: 6px; cursor: pointer; text-decoration: underline; }
+.src.hw { color: var(--text-muted); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line); background: var(--surface-2); color: var(--text-primary); border-radius: 7px; padding: 7px 14px; font: 13px var(--sans); cursor: pointer; }
+.btn:hover { border-color: var(--text-secondary); }
+.btn.danger { color: var(--critical); border-color: var(--critical); }
+.hint { color: var(--text-muted); font-size: 12px; margin-top: 8px; }
+.empty { padding: 40px; color: var(--text-secondary); }
+@media (max-width: 640px) { main { grid-template-columns: 1fr; padding: 12px; } .kpis { grid-template-columns: repeat(2, 1fr); } .charts { grid-template-columns: 1fr; } .ctrls { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>FPGA Video Link</h1>
+  <span class="sub">Ethernet / IPv4 / UDP video between DE10-Lite boards · operator panel</span>
+  <span class="clock" id="clock"></span>
+</header>
+<main id="boards"><div class="empty">Connecting to the dashboard server…</div></main>
+
+<script>
+"use strict";
+const SOURCES = ["Colour bars", "Gradient", "Square", "Image"];
+const HEXSEL  = ["Good lines", "Errors", "Mbps", "Latency"];
+const RATES   = ["1 in 1", "1 in 10", "1 in 100", "1 in 1000"];
+const LED_NAMES = ["Link up", "Sending", "Receiving", "Any error", "Link clock", "Line missing", "Sender late", "RX overflow", "HEX sel 0", "HEX sel 1"];
+// field: [lowest switch, width, label, switch text, options]
+const FIELDS = {
+  source:   [0, 2, "Video source",    "SW1–0", SOURCES],
+  inject:   [4, 1, "Error injection", "SW4",   ["Off", "On"]],
+  rate:     [5, 2, "Injection rate",  "SW6–5", RATES],
+  loopback: [8, 1, "Loopback",        "SW8",   ["Off", "On"]],
+  role:     [9, 1, "Board role",      "SW9",   ["Board A", "Board B"]],
+  test:     [7, 1, "VGA test pattern","SW7",   ["Off", "On"]],
+  hex:      [2, 2, "HEX readout",     "SW3–2", HEXSEL],
+};
+const fmt = (n) => n.toLocaleString("en-US");
+const fmtRate = (r) => r >= 100 ? fmt(Math.round(r)) : r >= 1 ? r.toFixed(1) : r > 0 ? r.toFixed(2) : "0";
+const bits = (v, lo, w) => (v >> lo) & ((1 << w) - 1);
+
+async function control(board, body) {
+  body.board = board;
+  const r = await fetch("/api/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); alert("Command failed: " + (e.error || r.status)); }
+  poll();
+}
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+
+// ---- One small line chart: one series, one axis, crosshair + tooltip ----
+function lineChart(title, unit, pts, idx, decimals) {
+  const W = 300, H = 90, P = { l: 34, r: 6, t: 6, b: 14 };
+  const wrap = el("div", { class: "chart" }, el("div", { class: "t" }, title));
+  const tip = el("div", { class: "tip" });
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", title);
+  const data = pts.map(p => [p[0], p[idx]]);
+  const t1 = data.length ? data[data.length - 1][0] : 0, t0 = Math.max(t1 - 30, data.length ? data[0][0] : 0);
+  const vis = data.filter(d => d[0] >= t0);
+  let ymax = Math.max(1, ...vis.map(d => d[1]));
+  const mag = Math.pow(10, Math.floor(Math.log10(ymax))); ymax = Math.ceil(ymax / mag * 1.05) * mag || 1;
+  const x = t => P.l + (t1 > t0 ? (t - t0) / (t1 - t0) : 1) * (W - P.l - P.r);
+  const y = v => H - P.b - (v / ymax) * (H - P.t - P.b);
+  const add = (name, a) => { const n = document.createElementNS(ns, name); for (const k in a) n.setAttribute(k, a[k]); svg.append(n); return n; };
+  for (const g of [0, 0.5, 1]) {
+    add("line", { x1: P.l, x2: W - P.r, y1: y(ymax * g), y2: y(ymax * g), stroke: "var(--grid)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" });
+    const tx = add("text", { x: P.l - 4, y: y(ymax * g) + 3, "text-anchor": "end", "font-size": 9, fill: "var(--text-muted)", "font-family": "var(--mono)" });
+    tx.textContent = (ymax * g).toFixed(ymax * g < 10 && g ? 1 : 0);
+  }
+  const lab = add("text", { x: W - P.r, y: H - 2, "text-anchor": "end", "font-size": 9, fill: "var(--text-muted)" });
+  lab.textContent = "last 30 s";
+  if (vis.length > 1) {
+    add("polyline", { points: vis.map(d => `${x(d[0]).toFixed(1)},${y(d[1]).toFixed(1)}`).join(" "), fill: "none",
+      stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" });
+  }
+  const cross = add("line", { y1: P.t, y2: H - P.b, stroke: "var(--text-muted)", "stroke-width": 1, "vector-effect": "non-scaling-stroke", visibility: "hidden" });
+  svg.addEventListener("mousemove", ev => {
+    if (!vis.length) return;
+    const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) / r.width * W;
+    let best = vis[0]; for (const d of vis) if (Math.abs(x(d[0]) - mx) < Math.abs(x(best[0]) - mx)) best = d;
+    cross.setAttribute("x1", x(best[0])); cross.setAttribute("x2", x(best[0])); cross.setAttribute("visibility", "visible");
+    tip.textContent = `${best[1].toFixed(decimals)} ${unit} · ${(best[0] - t1).toFixed(1)} s`;
+    tip.style.display = "block";
+    tip.style.left = Math.min(ev.clientX - r.left + 8, r.width - 120) + "px"; tip.style.top = "18px";
+  });
+  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
+  wrap.append(svg, tip);
+  return wrap;
+}
+
+function stat(label, on, na) {
+  return el("span", { class: "st " + (na ? "na" : on ? "on" : "off") }, el("span", { class: "ic" }, na ? "–" : on ? "✓" : "✕"), label);
+}
+
+function controlRow(b, key) {
+  const [lo, w, label, swtxt, opts] = FIELDS[key];
+  const s = b.state, used = bits(s.sw_used, lo, w), phys = bits(s.sw_phys, lo, w);
+  const pc = bits(b.sw_mask, lo, w) !== 0;
+  const seg = el("div", { class: "seg" }, opts.map((o, i) =>
+    el("button", { class: i === used ? "sel" : "", title: `${swtxt} = ${i.toString(2).padStart(w, "0")}`,
+                   onclick: () => control(b.id, { action: "set", field: key, value: i }) }, o)));
+  const src = pc
+    ? el("span", { class: "src pc" }, "set by PC", el("a", { onclick: () => control(b.id, { action: "release", field: key }) }, `back to ${swtxt} (${opts[phys]})`))
+    : el("span", { class: "src hw" }, `board ${swtxt}`);
+  return [el("div", { class: "name" }, label, el("small", {}, swtxt)), seg, src];
+}
+
+function boardCard(b) {
+  const s = b.state;
+  const role = s ? (bits(s.sw_used, 9, 1) ? "Board B" : "Board A") : `Board ${b.id + 1}`;
+  let pill;
+  if (!b.connected) pill = el("span", { class: "pill bad" }, "✕ Not connected");
+  else if (b.stale > 2) pill = el("span", { class: "pill warn" }, "! Held in reset");
+  else if (s.link_up) pill = el("span", { class: "pill ok" }, "✓ Link up");
+  else pill = el("span", { class: "pill bad" }, "✕ No link");
+  const card = el("section", { class: "board" },
+    el("div", { class: "bhead" }, el("h2", {}, role), el("span", { class: "cable", title: b.instance }, b.cable), pill));
+  if (b.error) card.append(el("div", { class: "errbar" }, b.error));
+  if (!s) { card.append(el("div", { class: "sec hint" }, "Waiting for the first snapshot from the board…")); return card; }
+
+  const c = s.counters, r = b.rates;
+  const loop = bits(s.sw_used, 8, 1);
+  // Status
+  card.append(el("div", { class: "sec" }, el("h3", {}, "Status"),
+    el("div", { class: "status" },
+      stat("Link up", s.link_up), stat("Link clock present", s.link_clk_ok), stat("PLL locked", s.pll_locked),
+      el("span", { class: "st" }, `Frame buffer: ${s.sdram_mode ? "SDRAM" : "on-chip M9K"}`),
+      el("span", { class: "st" }, `Mode: ${loop ? "loopback (sends to itself)" : "sends to the other board"}`),
+      el("span", { class: "st" }, `Frame #${fmt(s.frame_id)}`)),
+    el("div", { class: "leds", title: "LEDR9–0 as on the board" },
+      [...Array(10).keys()].reverse().map(i => el("span", { class: "led" + (bits(s.leds, i, 1) ? " on" : ""), title: LED_NAMES[i] }, el("i"), i)))));
+
+  // KPIs
+  const fps = (r.good || 0) / 120;
+  const errRate = b.error_keys.reduce((a, k) => a + (r[k] || 0), 0);
+  card.append(el("div", { class: "sec" }, el("h3", {}, "Link performance"),
+    el("div", { class: "kpis" },
+      el("div", { class: "kpi" }, el("div", { class: "l" }, "Throughput"), el("div", { class: "v" }, (s.tput_x10 / 10).toFixed(1), el("small", {}, "Mbps")), el("div", { class: "s" }, "of the 100 Mbps link")),
+      el("div", { class: "kpi" }, el("div", { class: "l" }, "Latency (avg)"), el("div", { class: "v" }, fmt(s.lat_avg_us), el("small", {}, "µs")), el("div", { class: "s" }, `min ${fmt(s.lat_min_us)} · max ${fmt(s.lat_max_us)} µs`)),
+      el("div", { class: "kpi" }, el("div", { class: "l" }, "Video received"), el("div", { class: "v" }, fps.toFixed(1), el("small", {}, "fps")), el("div", { class: "s" }, `${fmtRate(r.good || 0)} good lines/s`)),
+      el("div", { class: "kpi" }, el("div", { class: "l" }, "Errors"), el("div", { class: "v" }, fmt(s.errors_total)), el("div", { class: "s" }, `${fmtRate(errRate)} /s now`))),
+    el("div", { class: "charts", style: "margin-top:12px" },
+      lineChart("Throughput (Mbps)", "Mbps", b.history, 1, 1),
+      lineChart("Good lines received per second", "lines/s", b.history, 2, 0),
+      lineChart("Errors per second", "errors/s", b.history, 3, 1))));
+
+  // Counters
+  const rows = b.counter_labels.map(([k, label], i) =>
+    el("tr", { class: (b.error_keys.includes(k) || ["missing", "late", "overflow"].includes(k)) && c[k] ? "hot" : (i === 2 ? "sep" : "") },
+      el("td", {}, label), el("td", {}, fmt(c[k])), el("td", {}, fmtRate(r[k] || 0))));
+  card.append(el("div", { class: "sec" }, el("h3", {}, "Counters (since last clear)"),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Counter"), el("th", {}, "Total"), el("th", {}, "Per second"))), el("tbody", {}, rows))));
+
+  // Controls
+  const ctr = el("div", { class: "ctrls" });
+  for (const k of ["source", "inject", "rate", "loopback", "role", "test", "hex"]) ctr.append(...controlRow(b, k));
+  card.append(el("div", { class: "sec" }, el("h3", {}, "Controls"), ctr,
+    el("div", { class: "actions", style: "margin-top:12px" },
+      el("button", { class: "btn", onclick: () => control(b.id, { action: "clear" }) }, "Clear counters (KEY1)"),
+      el("button", { class: "btn", onclick: () => control(b.id, { action: "release", field: "all" }) }, "Give all switches back to the board"),
+      el("button", { class: "btn danger", onclick: () => { if (confirm(`Reset ${role}? The video link restarts.`)) control(b.id, { action: "reset" }); } }, "Reset design (KEY0)")),
+    el("div", { class: "hint" }, `A control set here overrides that board switch until you give it back. Board keys: KEY1 ${bits(s.keys, 1, 1) ? "up" : "pressed"}, KEY0 ${bits(s.keys, 0, 1) ? "up" : "pressed"}.`)));
+  return card;
+}
+
+let busy = false;
+async function poll() {
+  if (busy) return; busy = true;
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    const j = await r.json();
+    const main = document.getElementById("boards");
+    // keep the page still while a tooltip is open
+    if (!document.querySelector(".tip[style*='block']")) {
+      main.replaceChildren(...(j.boards.length ? j.boards.map(boardCard) : [el("div", { class: "empty" }, "No boards.")]));
+    }
+    document.getElementById("clock").textContent = new Date(j.time * 1000).toLocaleTimeString();
+  } catch (e) {
+    document.getElementById("boards").replaceChildren(el("div", { class: "empty" }, "Lost the dashboard server (is hmi_app.py still running?)"));
+  } finally { busy = false; }
+}
+poll();
+setInterval(poll, 500);
+</script>
+</body>
+</html>

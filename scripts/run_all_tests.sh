@@ -42,6 +42,7 @@ add tb_vga_timing        "$IV -o tb_vga_timing.vvp $ROOT/tb/tb_vga_timing.v $R/v
 add tb_preview           "$IV -o tb_preview.vvp $ROOT/tb/tb_preview.v $R/preview.v $R/vga_timing.v $R/video_source.v $R/image_rom.v"
 add tb_perf_monitor      "$IV -o tb_perf_monitor.vvp $ROOT/tb/tb_perf_monitor.v $R/perf_monitor.v $R/bin2bcd16.v"
 add tb_stats_display     "$IV -o tb_stats_display.vvp $ROOT/tb/tb_stats_display.v $R/stats_display.v $R/bin2bcd16.v"
+add tb_hmi_status       "$IV -o tb_hmi_status.vvp $ROOT/tb/tb_hmi_status.v $R/hmi_status.v $R/sync_2ff.v"
 add tb_sdram_frame_store "$IV -o tb_sdram_frame_store.vvp $ROOT/tb/tb_sdram_frame_store.v $ROOT/tb/avalon_mem_model.v $R/sdram_frame_store.v $R/sdram_mem_test.v $CDC"
 add tb_sdram_ctrl       "$IV -o tb_sdram_ctrl.vvp $ROOT/tb/tb_sdram_ctrl.v $ROOT/tb/sdram_model.v $R/sdram_ctrl.v $R/sdram_mem_test.v"
 if [ "${1:-}" != "quick" ]; then

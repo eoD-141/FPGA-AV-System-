@@ -56,6 +56,8 @@ set_global_assignment -name VERILOG_FILE ../rtl/sdram_ctrl.v
 set_global_assignment -name VERILOG_FILE ../rtl/preview.v
 set_global_assignment -name VERILOG_FILE ../rtl/perf_monitor.v
 set_global_assignment -name VERILOG_FILE ../rtl/stats_display.v
+set_global_assignment -name VERILOG_FILE ../rtl/hmi_status.v
+set_global_assignment -name VERILOG_FILE ../rtl/ip/hmi_jtag.v
 set_global_assignment -name VERILOG_FILE ../rtl/top.v
 set_global_assignment -name SDC_FILE ../constraints/top.sdc
 # image_rom.mif (scripts/png_to_mif.py) must be in this folder.

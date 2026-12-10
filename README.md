@@ -55,6 +55,7 @@ rtl/          Verilog source, one module per file
 tb/           Self-checking testbenches (tb_<module>.v)
 ip/           Generated IP: PLL, RAM/ROM, SDRAM controller
 constraints/  Timing constraints (.sdc) and pin assignments
+hmi/          PC dashboard: Quartus JTAG bridge, Python server, web page
 scripts/      Python reference frame model and image-to-MIF converter
 quartus/      Quartus project files
 docs/         Specifications, results and documentation
@@ -101,6 +102,10 @@ Each module has a self-checking testbench in `tb/`. The testbenches compare outp
 | SW8 | Loopback mode |
 | SW9 | Board A / B |
 | KEY0 / KEY1 | Reset / clear counters |
+
+### PC dashboard (HMI)
+
+Every switch and key above can also be set from a PC, and every counter read live, through the USB-Blaster cable: run `python hmi/hmi_app.py` (or `hmi/start_hmi.bat`) on the PC with Quartus. `--demo` runs it without boards. See [hmi/README.md](hmi/README.md).
 
 ## Status
 

@@ -13,6 +13,10 @@
 //           counted, the damaged lines never reach the screen (the picture
 //           is still exactly the colour bars), and good frames keep arriving.
 //   The HEX display in mode 00 shows the good-frame count.
+//   Part 3: the PC dashboard (HMI) path, through the simulation model of
+//           hmi_jtag: a snapshot matches the counts seen here; the PC takes
+//           over SW4 (injection off although the board switch is up) and no
+//           more FCS errors arrive; the PC clears the counters.
 //
 // Compiled with -DTB_SDRAM: the same checks on top #(.SDRAM_MODE(1)), with
 // the received frames kept in sdram_model (the checking SDRAM model, which
@@ -117,6 +121,52 @@ module tb_top_loopback;
     endfunction
 
     integer shown, ok0, fcs0;
+
+    // ---- HMI helpers: the PC's two operations, as hmi_bridge.tcl does them ----
+    function [31:0] hw(input integer n); hw = dut.hmi_probe[32*n +: 32]; endfunction
+    reg [7:0] seq0;
+    task hmi_snapshot;   // toggle snap, wait, check the snapshot number moved on
+        begin
+            seq0 = hw(0) & 8'hFF;
+            dut.u_hmi_jtag.sim_source[22] = ~dut.u_hmi_jtag.sim_source[22];
+            repeat (10) @(posedge clk);
+            if ((hw(0) & 8'hFF) !== ((seq0 + 1) & 8'hFF)) begin
+                errors = errors + 1; $display("ERROR HMI: snapshot number %0d after %0d", hw(0) & 8'hFF, seq0);
+            end
+        end
+    endtask
+    task hmi_part3;
+        integer d_ok, d_fcs;
+        begin
+            hmi_snapshot;
+            d_ok = n_ok - hw(2); d_fcs = n_fcs - hw(3);
+            if (((hw(0) >> 8) & 4'hF) !== 1 || d_ok < 0 || d_ok > 1 || d_fcs < 0 || d_fcs > 1 || hw(1) < hw(2)
+                || ((hw(0) >> 12) & 4'hF) !== (SDRAM_MODE ? 4'b1111 : 4'b0111)) begin
+                errors = errors + 1;
+                $display("ERROR HMI snapshot: w0=%h sent=%0d good=%0d (tb %0d) fcs=%0d (tb %0d)", hw(0), hw(1), hw(2), n_ok, hw(3), n_fcs);
+            end
+            $display("  part 3: HMI snapshot: sent=%0d good=%0d fcs=%0d tput=%0d.%0d Mbps lat=%0d us, flags=%b",
+                     hw(1), hw(2), hw(3), (hw(12) & 16'hFFFF) / 10, (hw(12) & 16'hFFFF) % 10, hw(12) >> 16, (hw(0) >> 12) & 4'hF);
+            // PC takes over SW4 and turns injection off (board SW4 is still up)
+            dut.u_hmi_jtag.sim_source[14] = 1'b1;     // mask SW4
+            dut.u_hmi_jtag.sim_source[4]  = 1'b0;     // value 0
+            repeat (2000) @(posedge clk);             // let a frame in flight finish
+            ok0 = n_ok; fcs0 = n_fcs;
+            wait (n_ok - ok0 >= 100);
+            hmi_snapshot;
+            if (n_fcs != fcs0 || ((hw(14) >> 4) & 1) !== 0 || ((hw(14) >> 14) & 1) !== 1) begin
+                errors = errors + 1;
+                $display("ERROR HMI override: %0d FCS errors with SW4 overridden off, w14=%h", n_fcs - fcs0, hw(14));
+            end else $display("  part 3: PC override SW4 = 0 -> 0 FCS errors in %0d lines (board SW4 still up)", n_ok - ok0);
+            // PC clears the counters
+            dut.u_hmi_jtag.sim_source[20] = 1'b1; repeat (10) @(posedge clk);
+            dut.u_hmi_jtag.sim_source[20] = 1'b0; repeat (10) @(posedge clk);
+            hmi_snapshot;
+            if (hw(2) > 1 || hw(3) != 0 || dut.u_stats.good > 1) begin
+                errors = errors + 1; $display("ERROR HMI clear: good=%0d fcs=%0d HEX good=%0d", hw(2), hw(3), dut.u_stats.good);
+            end else $display("  part 3: PC clear -> HMI good=%0d, HEX good=%0d", hw(2), dut.u_stats.good);
+        end
+    endtask
     initial begin
         #500 KEY[0] = 1;
         // Part 1: two video frames (240 lines) plus the display catching up
@@ -144,6 +194,8 @@ module tb_top_loopback;
         if (n_ovf || model_errors) begin
             errors = errors + 1; $display("ERROR: %0d pixels dropped at the SDRAM write FIFO, %0d SDRAM model errors", n_ovf, model_errors);
         end
+        // Part 3: HMI
+        hmi_part3;
 `ifdef TB_SDRAM
         $display("  SDRAM: %0d writes, %0d reads, %0d refreshes, %0d model errors, %0d dropped pixels", chip.writes, chip.reads, chip.refreshes, model_errors, n_ovf);
 `endif
