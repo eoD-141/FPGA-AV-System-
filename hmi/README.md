@@ -21,7 +21,7 @@ them with** (Quartus In-System Sources and Probes). No extra hardware.
    It finds `quartus_stp` (PATH, `QUARTUS_ROOTDIR`, or the usual
    `C:\intelFPGA_lite\...` / `C:\altera_lite\...` folders; else pass
    `--quartus <...\quartus\bin64>`), starts one bridge per USB-Blaster and
-   opens `http://127.0.0.1:8080/`.
+   opens `http://127.0.0.1:8080/` (or the next free port if another program has 8080; the console prints the address).
 3. Two boards on one PC: plug in both cables; you get one panel per board,
    named Board A / Board B from SW9 (or the PC's override of it).
 
