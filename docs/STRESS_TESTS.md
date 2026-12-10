@@ -1,6 +1,6 @@
 # Error and stress tests, 10 Dec 2026
 
-This round looked for faults that the module testbenches don't reach: random damage on the cable, resets at awkward moments, frames arriving at their own pace, a sender that can't keep up, and bad requests to the PC dashboard. It does not repeat `docs/REVIEW.md`. Everything here was run in simulation with Icarus Verilog 12.0, Verilator 5.020 and Yosys 0.33. Nothing was run on a board or in Quartus.
+This round looked for faults that the module testbenches don't reach: random damage on the cable, resets at awkward moments, frames arriving at their own pace, a sender that can't keep up, and bad requests to the PC dashboard. It does not repeat `docs/REVIEW.md`. Everything here was run in simulation with Icarus Verilog 12.0, Verilator 5.020 and Yosys 0.33. Nothing was run on a board. The branch was compiled in Quartus afterwards (section 7).
 
 ## 1. Result
 
@@ -55,4 +55,22 @@ Resource figures from Yosys (`synth -lut 4`) are rough. Yosys turns the M9K memo
 - The real cable: noise, crosstalk and skew on the 6 GPIO wires. The soak models bit errors and jitter, not real signal integrity.
 - The SDRAM on the board, and the 1-hour memory test.
 - The dashboard against a real USB-Blaster. `hmi_bridge.tcl` was checked earlier against `hmi/test/mock_quartus.tcl`, and `tclsh` is not installed in this container, so it was not run again here.
-- A Quartus compile of this branch. `top.v` gains one 7-bit connection and `mii_rx` gains one synchroniser, so no timing change is expected, but that has not been checked.
+
+## 7. Quartus compile of this branch
+
+Quartus Prime Lite 25.1std on Eyad's PC, branch at 2e9b9f3, both revisions, all three corners (Slow 85C / Slow 0C / Fast 0C):
+
+| | `video_stream` | `video_stream_sdram` |
+|---|---|---|
+| Errors / critical warnings | 0 / 0 | 0 / 0 |
+| Logic elements (main before this branch) | 5,441 (5,457) | 5,818 (5,758) |
+| Registers (main) | 3,166 (3,164) | 3,510 (3,508) |
+| M9K / 9-bit multipliers | 123 of 182 / 12 | 36 / 12 |
+| clk_sys worst setup / hold | +1.190 / +0.088 ns | +1.335 / +0.101 ns |
+| clk_eth_rx worst setup / hold | +14.740 / +0.149 ns | +14.770 / +0.148 ns |
+| PLL clk2 (SDRAM) worst setup / hold | (not used) | +1.411 / +0.206 ns |
+| altera_reserved_tck worst setup / hold | +12.722 / +0.147 ns | +13.010 / +0.147 ns |
+
+Every slack is positive at every corner. Unconstrained paths: only the JTAG pins tdi, tms and tdo, as on main. Quartus identifies the new `mii_rx` reset synchroniser (`u_sync_rst`, from `reset_sync:u_rst_link|r2` on clk_eth_rx) as a synchroniser, and its MTBF is over 1 billion years. No warning naming `mii_rx`, `udp_ip_tx`, `video_source`, `top`, `rd_line` or `rst_link` is new. The +2 registers are that synchroniser.
+
+clk_sys setup slack is lower than the last recorded run (+1.579 and +2.410 ns on main). The worst paths are inside `stats_display` and `perf_monitor`, which this branch does not change. So the change looks like fitter placement variation, not the new logic. This is an inference: main was not recompiled side by side to confirm it.
