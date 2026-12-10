@@ -12,67 +12,72 @@ Follow the parts in order. Each step says what you should see. If you see someth
 ```
 rtl/                      synthesizable design files
   project_params.vh       shared constants (only Omar and Eyad edit it)
-  reset_sync.v  sync_2ff.v  async_fifo.v     clock-crossing modules (done)
+  reset_sync.v  sync_2ff.v  async_fifo.v     clock-crossing modules
   mii_rx.v  mac_rx.v      receive path (Omar)
+  top.v                   the full design (Part E2); every other block is listed in quartus/video_stream.qsf
   test/
     frame_blaster.v       test transmitter (never in the final design)
     rx_test_top.v         top level for the receive hardware test (Part C)
-  ip/                     Quartus IP: PLL, DCFIFOs, RAMs (generated files)
+    sdram_test_top.v      top level for the SDRAM memory test (Part E3)
+  ip/                     Intel IP wrappers (PLL, DCFIFO, DDR clock output, JTAG);
+                          each has a simulation model under `ifdef SIMULATION`
 tb/                       testbenches; each prints PASS or FAIL on its last line
-constraints/
-  rx_test_top.sdc         timing constraints for the receive test
+constraints/              top.sdc, rx_test_top.sdc, sdram_test.sdc
+quartus/                  video_stream.qpf with four revisions:
+                          video_stream, video_stream_sdram, sdram_test, rx_test
+                          (also image_rom.mif and test_frame.hex, read at compile time)
 scripts/
+  run_all_tests.sh        builds the test vectors and runs every test (Part B)
   make_test_frame.py      writes test_frame.hex
-docs/                     this guide, cdc_and_fifo_usage.md, SignalTap captures
-quartus/                  Quartus project (from Mahmoud's System Builder)
-sim/                      run simulations here (never commit its contents)
+  ref_model.py  stress_gen.py  png_to_mif.py  frames_to_png.py
+  test/                   unit tests of the Python scripts
+hmi/                      PC dashboard (see hmi/README.md)
+docs/                     this guide, cdc_and_fifo_usage.md, STATUS.md, REVIEW.md, STRESS_TESTS.md
+sim/                      created by run_all_tests.sh (never commit its contents)
 ```
 
 ---
 
-## Part B: Run the simulations (10 minutes)
+## Part B: Run the simulations (about 6 minutes)
 
-Every testbench must print `PASS` before anything goes on a board.
+Every test must print `PASS` before anything goes on a board.
 
-### B1. Make the test frame
-
-```bash
-cd scripts
-python3 make_test_frame.py --out ../sim/test_frame.hex
-python3 make_test_frame.py --out ../quartus/test_frame.hex
-```
-
-You should see `302 bytes (7 preamble + SFD + 290 data + 4 FCS)` and `FCS on the wire = 25 08 c1 9a`.
-
-### B2. Questa (Intel FPGA Starter Edition)
-
-Open Questa, then in its transcript window:
-
-```tcl
-cd <repo>/sim
-vlib work
-vlog +incdir+../rtl ../rtl/*.v ../rtl/test/*.v ../tb/*.v
-vsim -c tb_sync_2ff    -do "run -all; quit -f"
-vsim -c tb_async_fifo  -do "run -all; quit -f"
-vsim -c tb_rx_path     -do "run -all; quit -f"
-vsim -c tb_rx_test_top -do "run -all; quit -f"
-```
-
-### B3. Or Icarus Verilog (free, any laptop)
+### B1. Everything at once (Icarus Verilog 12 or newer, Python 3)
 
 ```bash
-cd sim
-R="../rtl/mii_rx.v ../rtl/mac_rx.v ../rtl/async_fifo.v ../rtl/sync_2ff.v ../rtl/reset_sync.v"
-iverilog -I ../rtl -o a.vvp ../tb/tb_sync_2ff.v ../rtl/sync_2ff.v ../rtl/reset_sync.v && vvp -n a.vvp
-iverilog -I ../rtl -o b.vvp ../tb/tb_async_fifo.v ../rtl/async_fifo.v && vvp -n b.vvp
-iverilog -I ../rtl -o c.vvp ../tb/tb_rx_path.v $R && vvp -n c.vvp
-iverilog -I ../rtl -o d.vvp ../tb/tb_rx_test_top.v ../rtl/test/*.v $R && vvp -n d.vvp
+bash scripts/run_all_tests.sh          # all 30 tests, one per CPU core
+bash scripts/run_all_tests.sh quick    # skips the 1-3 minute system tests
 ```
 
-### Expected last lines
+The script writes `sim/test_frame.hex` and the other test vectors itself. The last line must be `=== 30 passed, 0 failed ===`. A failing test leaves its log in `sim/<name>.log`.
 
-| Testbench | Last line | Time to run |
+The tests for the modules in this guide:
+
+| Test | Checks | Last line |
 |---|---|---|
+| `tb_sync_2ff` | `reset_sync` and `sync_2ff` | `tb_sync_2ff: errors=0 -> PASS` |
+| `tb_async_fifo` | `async_fifo` 32 × 10: full, overflow, order, three clock ratios | `tb_async_fifo complete: errors=0 -> PASS` |
+| `tb_async_fifo_stress` | `async_fifo` in every size used (4 to 512 words, 8 to 29 bits) and clock pair, resets during traffic, flag delay | `tb_async_fifo_stress: 5 configs, ... words, errors=0 -> PASS` |
+| `tb_rx_path` | `mii_rx` + `mac_rx`: the 11 cases of the module card | `tb_rx_path: errors=0 -> PASS` |
+| `tb_rx_stress` | `mii_rx` → `mac_rx` → `udp_ip_rx` with 1,500 random damaged frames and resets | `tb_rx_stress: 1500 frames + 26 reset cases, errors=0 -> PASS` |
+| `tb_rx_test_top` | The Part C hardware test, jumpers modelled | `tb_rx_test_top: errors=0 -> PASS` |
+| `script_tests` | `make_test_frame.py` and `ref_model.py` agree with `project_params.vh` and with each other | `script_tests: Ran 9 tests ... -> PASS` |
+
+### B2. One test by hand (Icarus or Questa)
+
+Make the test frame in the folder you simulate in, then compile with `rtl/` on the include path and `SIMULATION` defined:
+
+```bash
+mkdir -p sim && cd sim
+python3 ../scripts/make_test_frame.py --out test_frame.hex
+iverilog -g2005 -DSIMULATION -I ../rtl -o rx.vvp ../tb/tb_rx_path.v \
+    ../rtl/mii_rx.v ../rtl/mac_rx.v ../rtl/async_fifo.v ../rtl/sync_2ff.v ../rtl/reset_sync.v
+vvp -n rx.vvp
+```
+
+The file lists for every test are in `scripts/run_all_tests.sh`. With Questa, use the same files: `vlog +define+SIMULATION +incdir+../rtl <files>` then `vsim -c tb_rx_path -do "run -all; quit -f"`.
+
+---|---|---|
 | `tb_sync_2ff` | `tb_sync_2ff: errors=0 -> PASS` | < 1 s |
 | `tb_async_fifo` | `tb_async_fifo complete: errors=0 -> PASS` | ~ 2 s |
 | `tb_rx_path` | `tb_rx_path: errors=0 -> PASS` (11 cases listed as `ok`) | ~ 3 s |
@@ -82,25 +87,21 @@ iverilog -I ../rtl -o d.vvp ../tb/tb_rx_test_top.v ../rtl/test/*.v $R && vvp -n 
 
 ## Part C: Receive path on the board (1 hour, one board, six wires)
 
-The design `rx_test_top` sends a fixed frame out of `GPIO[0..5]` and receives it on `GPIO[20..25]` through jumper wires. You need nothing from any other member except the System Builder project.
+The design `rx_test_top` sends a fixed frame out of `GPIO[0..5]` and receives it on `GPIO[20..25]` through jumper wires. It needs nothing from any other member: the Quartus revision and the test frame are in the repository.
 
 ### C1. Quartus project
 
-1. Open `quartus/` (Mahmoud's System Builder project; device **10M50DAF484C7G**). Its pin assignments already use the names `MAX10_CLK1_50`, `KEY`, `SW`, `LEDR`, `HEX0`–`HEX5` and `GPIO`.
-2. **Project → Add/Remove Files in Project**, then add:
-   `rtl/reset_sync.v`, `rtl/sync_2ff.v`, `rtl/async_fifo.v`, `rtl/mii_rx.v`, `rtl/mac_rx.v`, `rtl/test/frame_blaster.v`, `rtl/test/rx_test_top.v`.
-3. **Assignments → Settings → Libraries**: add the `rtl` folder, so `` `include "project_params.vh" `` is found.
-4. **Assignments → Settings → General → Top-level entity:** `rx_test_top`.
-5. **Assignments → Settings → Timing Analyzer**: add `constraints/rx_test_top.sdc`. Remove any other `.sdc` from the list for this test.
-6. Check that `quartus/test_frame.hex` exists (step B1).
-7. **Processing → Start Compilation.**
+The test has its own revision, `rx_test`, in `quartus/video_stream.qpf`. It lists the seven source files, `constraints/rx_test_top.sdc`, the board pins and the global clock for `GPIO[20]`. `quartus/test_frame.hex` (default options of `make_test_frame.py`) is committed, and `script_tests` fails if it goes out of date.
+
+1. Open `quartus/video_stream.qpf` and pick the revision `rx_test` (**Project → Revisions**), or from a command line in `quartus/`:
+   `quartus_sh --flow compile video_stream -c rx_test`
+2. Or in the GUI: **Processing → Start Compilation**.
 
 What you should see:
 
 - Compilation finishes with **0 errors**.
 - Warnings about unused `SW` bits and unused `rx_data`/`rx_valid`/`rx_sop`/`rx_eop` are expected.
 - **Timing Analyzer → Slow 1200mV 85C Model:** setup and hold slack are positive (not red) for `clk_sys` and `clk_eth_rx`. **Report Unconstrained Paths** lists 0 paths.
-- A warning that `GPIO[20]` drives a global clock through a non-dedicated pin is expected.
 
 ### C2. Jumper wires
 
@@ -119,7 +120,7 @@ Never touch header pins **11 (5 V), 12 (GND), 29 (3.3 V) or 30 (GND)** with a li
 
 ### C3. Program and check
 
-1. Connect the USB cable. **Tools → Programmer**: Hardware Setup = **USB-Blaster**, file `output_files/rx_test_top.sof`, tick **Program/Configure**, then **Start**.
+1. Connect the USB cable. **Tools → Programmer**: Hardware Setup = **USB-Blaster**, file `quartus/output_files/rx_test.sof`, tick **Program/Configure**, then **Start**.
 2. Set all switches **down**. Press and release **KEY0** (reset).
 
 | Check | Expected |
@@ -140,7 +141,7 @@ Never touch header pins **11 (5 V), 12 (GND), 29 (3.3 V) or 30 (GND)** with a li
 1. **Tools → Signal Tap Logic Analyzer.** Clock: `MAX10_CLK1_50`. Sample depth: **2K**.
 2. Add the nodes `u_mac_rx|state`, `u_mii_rx|out_byte`, `u_mii_rx|out_valid`, `u_mii_rx|out_first`, `u_mac_rx|out_data`, `u_mac_rx|out_valid`, `u_mac_rx|frame_good`, `u_mac_rx|fcs_err`.
 3. Trigger: `u_mii_rx|out_first` = 1 **and** `u_mii_rx|out_valid` = 1.
-4. Save as `quartus/rx_debug.stp`, accept "enable in project", compile again, program, and click **Run Analysis**.
+4. Save as `quartus/rx_debug.stp`, accept "enable in project" (this adds it to `rx_test.qsf`), compile again, program, and click **Run Analysis**.
 5. Expected: `55 55 55 55 55 55 55 D5 02 00 00 00 00 02 02 00 00 00 00 01 08 00 45 …` arriving, then `frame_good` pulsing once at the end of the frame.
 6. Export a screenshot to `docs/signaltap_rx.png`. Then **disable** SignalTap in the project (Assignments → Settings → Signal Tap) so it does not stay in other builds.
 
@@ -150,31 +151,22 @@ Never touch header pins **11 (5 V), 12 (GND), 29 (3.3 V) or 30 (GND)** with a li
 
 | What you see | Most likely cause | Fix |
 |---|---|---|
-| `LEDR1` off | No clock on `GPIO[20]` | Check the clock wire pin 1 → pin 23. Check that `rx_test_top` is the top-level entity. |
+| `LEDR1` off | No clock on `GPIO[20]` | Check the clock wire pin 1 → pin 23. Check that the `rx_test` revision was programmed. |
 | `LEDR1` on, `LEDR0` off, `HEX3..0` counting | Data wires swapped or loose | Check pins 3–6 → 25–28 in order. |
 | `LEDR1` on, `LEDR0` off, `HEX5..4` counting | Enable wire missing (pin 2 → 24), or the wrong `test_frame.hex` | Recheck the wire. Run `make_test_frame.py` with **default** options and recompile. |
 | Everything off, nothing counts | `KEY0` held down, or design not programmed | Release `KEY0`; reprogram. |
 | A few FCS errors per minute | Long wires or a missing ground | Shorten the wires. For two boards, add ground wires. |
 | `LEDR2` on | FIFO overflow (should never happen) | Message Omar with a photo. |
-| Compile error: `project_params.vh` not found | Library path not set | Step C1.3. |
-| Compile error: `test_frame.hex` not found / ROM all zeros | Hex file not in `quartus/` | Step B1, second command. |
+| Compile error: `project_params.vh` not found | Wrong revision, or the project was moved | Open `quartus/video_stream.qpf` from the repository and pick `rx_test` (step C1). |
+| Compile error: `test_frame.hex` not found / ROM all zeros | Hex file missing from `quartus/` | `python3 scripts/make_test_frame.py --out quartus/test_frame.hex` |
 
 ---
 
-## Part E: Single-board loopback with the real transmitter (Wave 3, row 14, 11 Dec)
+## Part E: Single-board loopback with the real transmitter (Wave 3, row 14)
 
-This uses the same wires and the same receive side as Part C. Only the transmitter changes.
+This no longer needs its own top level: `top.v` has it built in. Use the same six jumper wires as Part C2, program the full design (Part E2) and put `SW8` up. The board then sends to its own MAC and IP address through `udp_ip_tx` → `mac_tx` → `error_injector` → `mii_tx` → wires → `mii_rx` → `mac_rx` → `udp_ip_rx`. `SW4` up injects errors (every injected error must be counted).
 
-1. Copy `rtl/test/rx_test_top.v` to `rtl/test/loopback_top.v` and rename the module `loopback_top`.
-2. Delete the `frame_blaster` instance. In its place, connect in this order, using the port names from each module card:
-   `udp_ip_tx` (Eyad) → `mac_tx` (Zeyad) → `error_injector` (Mahmoud, `inject_en` = synchronized `SW4`) → `mii_tx` (Zeyad) → `GPIO[0..5]`.
-3. Add Zeyad's PLL (`clk_eth_tx` = `c0`) and a `reset_sync` for `clk_eth_tx`. Put `arst_n = KEY[0] & pll_locked` in place of `KEY[0]` on every `reset_sync`.
-4. Feed `udp_ip_tx` from Andrew's `line_scheduler` and `video_source`, with `my_mac = dest_mac = MAC_B` and `my_ip = dest_ip = IP_B` (loopback: the board sends to itself).
-5. Keep the receive side, the counters, the LEDs and the HEX displays exactly as they are.
-6. Add the PLL clocks to the SDC: copy `rx_test_top.sdc` to `loopback_top.sdc`, add `derive_pll_clocks`, and add `clk_eth_tx` to the asynchronous group of `clk_sys`. Delete section 5 (the transmit pins now come from `mii_tx`).
-7. Compile, then run steps C3.2 to C3.4. Pass condition: **0 FCS errors for 10 minutes** with `SW4` down, and every injected error counted with `SW4` up.
-
-Then hand row 14 to Omar, as the sequence says.
+Pass condition (as before): **0 FCS errors for 10 minutes** with `SW4` down. In simulation the same path is checked by `tb_tx_link` and `tb_top_loopback`.
 
 ---
 
@@ -186,7 +178,7 @@ Then hand row 14 to Omar, as the sequence says.
 4. Single board: jumpers as in Part C2, `SW8` up. The monitor shows the received video; `SW3-2 = 00` shows the good-frame count on the HEX displays.
    LEDs: `LEDR0` link up, `LEDR1` sending, `LEDR2` receiving, `LEDR3` any error, `LEDR4` link clock present (should be on), `LEDR5` line missing, `LEDR6` sender late, `LEDR7` receive FIFO overflow (5 to 7 should be off with `SW4` down), `LEDR9-8` = `SW3-2`.
 5. Two boards: Board A `SW9` down, Board B `SW9` up, `SW8` down on both. Board A `GPIO[0..5]` → Board B `GPIO[20..25]`, plus ground wires.
-6. Simulation of the whole design first: `bash scripts/run_all_tests.sh` (last line `=== 28 passed, 0 failed ===`).
+6. Simulation of the whole design first: `bash scripts/run_all_tests.sh` (last line `=== 30 passed, 0 failed ===`).
 
 ## Part E3: SDRAM memory test on the board (Wave 2, row 13; about 1 hour)
 

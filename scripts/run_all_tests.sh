@@ -30,6 +30,7 @@ declare -a NAMES CMDS
 add() { NAMES+=("$1"); CMDS+=("$2"); }
 add tb_sync_2ff          "$IV -o tb_sync_2ff.vvp $ROOT/tb/tb_sync_2ff.v $CDC"
 add tb_async_fifo        "$IV -o tb_async_fifo.vvp $ROOT/tb/tb_async_fifo.v $R/async_fifo.v"
+add tb_async_fifo_stress "$IV -o tb_async_fifo_stress.vvp $ROOT/tb/tb_async_fifo_stress.v $R/async_fifo.v $R/reset_sync.v"
 add tb_rx_path           "$IV -o tb_rx_path.vvp $ROOT/tb/tb_rx_path.v $RX $CDC"
 add tb_rx_test_top       "$IV -o tb_rx_test_top.vvp $ROOT/tb/tb_rx_test_top.v $R/test/frame_blaster.v $R/test/rx_test_top.v $RX $CDC"
 add tb_crc32             "$IV -o tb_crc32.vvp $ROOT/tb/tb_crc32.v $R/crc32.v"
@@ -50,6 +51,7 @@ add tb_sdram_frame_store "$IV -o tb_sdram_frame_store.vvp $ROOT/tb/tb_sdram_fram
 add tb_sdram_ctrl       "$IV -o tb_sdram_ctrl.vvp $ROOT/tb/tb_sdram_ctrl.v $ROOT/tb/sdram_model.v $R/sdram_ctrl.v $R/sdram_mem_test.v"
 add tb_rx_stress        "$IV -o tb_rx_stress.vvp $ROOT/tb/tb_rx_stress.v $RX $R/udp_ip_rx.v $CDC"
 add hmi_app_tests       "python3 -m unittest discover -s $ROOT/hmi/test"
+add script_tests        "python3 -m unittest discover -s $ROOT/scripts/test"
 if [ "${1:-}" != "quick" ]; then
 add tb_frame_buffer_rx   "$IV -o tb_frame_buffer_rx.vvp $ROOT/tb/tb_frame_buffer_rx.v $R/frame_buffer_rx.v $R/vga_timing.v $R/dpram_2clk.v $R/sync_2ff.v $R/reset_sync.v"
 add tb_top_loopback      "$IV -DSIM_FAST_LINES -o tb_top_loopback.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v"
@@ -63,9 +65,9 @@ fi
 # One testbench: compile, run, write its PASS/FAIL line(s) to <name>.result
 run_one() {
     local n="$1" cmd="$2" line
-    if [ "$n" = hmi_app_tests ]; then
-        if eval "$cmd" > "$n.log" 2>&1; then line="hmi_app_tests: $(grep -E '^Ran ' "$n.log") -> PASS"
-        else line="hmi_app_tests: $(tail -1 "$n.log") -> FAIL (see sim/$n.log)"; fi
+    if [ "${n%_tests}" != "$n" ]; then          # Python unittest suites (hmi_app_tests, script_tests)
+        if eval "$cmd" > "$n.log" 2>&1; then line="$n: $(grep -E '^Ran ' "$n.log") -> PASS"
+        else line="$n: $(tail -1 "$n.log") -> FAIL (see sim/$n.log)"; fi
         echo "$line" > "$n.result"; return
     fi
     if ! eval "$cmd" > "$n.compile.log" 2>&1; then

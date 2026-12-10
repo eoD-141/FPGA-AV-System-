@@ -105,6 +105,13 @@ def main():
     p.add_argument('--ip-id', type=int, default=1)
     p.add_argument('--out', default='test_frame.hex')
     a = p.parse_args()
+    # The header fields are 16 or 32 bits wide: refuse values that do not fit
+    # (struct.pack would stop with a traceback). Line numbers 120..65535 fit the
+    # field but udp_ip_rx drops them, which is useful for receive tests.
+    for name, value, bits in (('--frame-id', a.frame_id, 16), ('--line', a.line, 16),
+                              ('--ip-id', a.ip_id, 16), ('--timestamp', a.timestamp, 32)):
+        if not 0 <= value < (1 << bits):
+            p.error(f'{name} must be 0..{(1 << bits) - 1}, got {value}')
 
     wire, csum, fcs = build_frame(a.dst, a.src, a.frame_id, a.line, a.timestamp, a.ip_id)
     with open(a.out, 'w') as f:

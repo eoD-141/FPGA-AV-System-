@@ -28,6 +28,17 @@
 //     the write is ignored so existing words are never overwritten.
 //   - Depth scope: Flip-flop array is intended for small FIFOs (depth <= ~64).
 //     For deep FIFOs (like Zeyad's 512-entry TX FIFO), use Intel's DCFIFO IP.
+//     ADDR_BITS must be at least 2 (4 words): the full test below uses the
+//     top two pointer bits. A smaller value stops the build with an error
+//     naming this rule.
+//   - Resets: wr_rst and rd_rst must be asserted together (both come from the
+//     same arst_n through one reset_sync per clock). Resetting only one side
+//     makes the other side see a pointer jump and read or write stale slots.
+//     If the write clock can stop (a forwarded link clock), its reset cannot
+//     take effect until the clock returns: hold rd_rst for as long as wr_rst
+//     is asserted, as mii_rx does with rst_link passed through sync_2ff.
+//   - Checked by tb_async_fifo (32 x 10) and tb_async_fifo_stress (every
+//     depth, width and clock pair used in the design).
 // ============================================================================
 module async_fifo #(
     parameter WIDTH     = 10,                   // Bits per word (10 bits: {last, first, byte})
@@ -49,6 +60,14 @@ module async_fifo #(
     output wire             empty               // 1 = FIFO has no unread words
 );
     localparam DEPTH = 1 << ADDR_BITS;          // Total number of FIFO slots (32 when ADDR_BITS=5)
+
+    // Build-time check: instantiating a module that does not exist stops
+    // Quartus, Icarus and Verilator with an error that names the rule.
+    generate
+        if (ADDR_BITS < 2) begin : g_bad_param
+            async_fifo_ADDR_BITS_must_be_at_least_2 u_param_error ();
+        end
+    endgenerate
 
     // Memory array holding up to DEPTH words of WIDTH bits each.
     reg [WIDTH-1:0] mem [0:DEPTH-1];
