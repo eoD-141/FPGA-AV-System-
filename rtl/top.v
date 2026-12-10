@@ -8,6 +8,8 @@
 // Receiving path (every board):
 //   GPIO[20..25] -> mii_rx -> mac_rx -> udp_ip_rx -> frame_buffer_rx -> VGA
 // Monitoring: perf_monitor (timestamp, throughput, latency), stats_display.
+// PC dashboard (HMI): hmi_jtag (In-System Sources and Probes over the
+//   USB-Blaster) + hmi_status; the PC side is in hmi/ (hmi/README.md).
 //
 // LEDs: 0 link up, 1 sending, 2 receiving, 3 any error, 4 link clock present,
 //   5 line missing, 6 sender late, 7 receive FIFO overflow, 9-8 = SW3-2.
@@ -74,8 +76,24 @@ module top #(
         .locked (pll_locked)
     );
 
+    // ------------------------------------------------------------------------
+    // PC dashboard (HMI) over the USB-Blaster cable: hmi_jtag + hmi_status.
+    // The PC can take over any switch (sw_mask), clear the counters and reset
+    // the design. Its bits are applied here, in front of the existing
+    // synchronizers, exactly like a hand on the board.
+    // ------------------------------------------------------------------------
+    wire [23:0]  hmi_src;
+    wire [479:0] hmi_probe;
+    wire [9:0]   hmi_sw_val  = hmi_src[9:0];
+    wire [9:0]   hmi_sw_mask = hmi_src[19:10];
+    wire         hmi_clear   = hmi_src[20];
+    wire         hmi_reset   = hmi_src[21];
+    wire         hmi_snap    = hmi_src[22];
+    wire [9:0]   sw_eff      = (hmi_sw_mask & hmi_sw_val) | (~hmi_sw_mask & SW);
+    hmi_jtag u_hmi_jtag (.probe(hmi_probe), .source(hmi_src));
+
     wire eth_rx_clk = GPIO[20];
-    wire arst_n     = KEY[0] & pll_locked;
+    wire arst_n     = KEY[0] & pll_locked & ~hmi_reset;
     wire rst_sys, rst_tx, rst_pix, rst_link, rst_sdram;
     reset_sync u_rst_sys  (.clk(clk_sys),    .arst_n(arst_n), .rst(rst_sys));
     reset_sync u_rst_tx   (.clk(clk_eth_tx), .arst_n(arst_n), .rst(rst_tx));
@@ -88,22 +106,24 @@ module top #(
     // ------------------------------------------------------------------------
     wire clear_n, role_b, loopback, inject_en;
     wire [1:0] rate_sel, disp_sel, src_sel;
-    sync_2ff #(.RESET_VAL(1'b1)) u_s_key1 (.clk(clk_sys), .rst(rst_sys), .d(KEY[1]), .q(clear_n));
-    sync_2ff u_s_sw0 (.clk(clk_sys), .rst(rst_sys), .d(SW[0]), .q(src_sel[0]));
-    sync_2ff u_s_sw1 (.clk(clk_sys), .rst(rst_sys), .d(SW[1]), .q(src_sel[1]));
-    sync_2ff u_s_sw2 (.clk(clk_sys), .rst(rst_sys), .d(SW[2]), .q(disp_sel[0]));
-    sync_2ff u_s_sw3 (.clk(clk_sys), .rst(rst_sys), .d(SW[3]), .q(disp_sel[1]));
-    sync_2ff u_s_sw4 (.clk(clk_sys), .rst(rst_sys), .d(SW[4]), .q(inject_en));
-    sync_2ff u_s_sw5 (.clk(clk_sys), .rst(rst_sys), .d(SW[5]), .q(rate_sel[0]));
-    sync_2ff u_s_sw6 (.clk(clk_sys), .rst(rst_sys), .d(SW[6]), .q(rate_sel[1]));
-    sync_2ff u_s_sw8 (.clk(clk_sys), .rst(rst_sys), .d(SW[8]), .q(loopback));
-    sync_2ff u_s_sw9 (.clk(clk_sys), .rst(rst_sys), .d(SW[9]), .q(role_b));
+    sync_2ff #(.RESET_VAL(1'b1)) u_s_key1 (.clk(clk_sys), .rst(rst_sys), .d(KEY[1] & ~hmi_clear), .q(clear_n));
+    sync_2ff u_s_sw0 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[0]), .q(src_sel[0]));
+    sync_2ff u_s_sw1 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[1]), .q(src_sel[1]));
+    sync_2ff u_s_sw2 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[2]), .q(disp_sel[0]));
+    sync_2ff u_s_sw3 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[3]), .q(disp_sel[1]));
+    sync_2ff u_s_sw4 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[4]), .q(inject_en));
+    sync_2ff u_s_sw5 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[5]), .q(rate_sel[0]));
+    sync_2ff u_s_sw6 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[6]), .q(rate_sel[1]));
+    wire test_pat;   // SW7, only for the HMI report (frame buffers sync it themselves)
+    sync_2ff u_s_sw7 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[7]), .q(test_pat));
+    sync_2ff u_s_sw8 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[8]), .q(loopback));
+    sync_2ff u_s_sw9 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[9]), .q(role_b));
 
     wire pix_rx_view0, pix_rx_view1, pix_src0, pix_src1;
-    sync_2ff u_p_sw8 (.clk(clk_pix), .rst(rst_pix), .d(SW[8]), .q(pix_rx_view0));
-    sync_2ff u_p_sw9 (.clk(clk_pix), .rst(rst_pix), .d(SW[9]), .q(pix_rx_view1));
-    sync_2ff u_p_sw0 (.clk(clk_pix), .rst(rst_pix), .d(SW[0]), .q(pix_src0));
-    sync_2ff u_p_sw1 (.clk(clk_pix), .rst(rst_pix), .d(SW[1]), .q(pix_src1));
+    sync_2ff u_p_sw8 (.clk(clk_pix), .rst(rst_pix), .d(sw_eff[8]), .q(pix_rx_view0));
+    sync_2ff u_p_sw9 (.clk(clk_pix), .rst(rst_pix), .d(sw_eff[9]), .q(pix_rx_view1));
+    sync_2ff u_p_sw0 (.clk(clk_pix), .rst(rst_pix), .d(sw_eff[0]), .q(pix_src0));
+    sync_2ff u_p_sw1 (.clk(clk_pix), .rst(rst_pix), .d(sw_eff[1]), .q(pix_src1));
 
     // ------------------------------------------------------------------------
     // Addresses (handbook 8.3): SW9 picks the board, SW8 sends to myself
@@ -125,6 +145,9 @@ module top #(
     wire        ev_byte, ev_fcs, ev_mac, ev_size, ev_rx, link_up;
     wire        frame_ok, ip_err, udp_drop, line_missing, tx_active;
     wire        late, link_clk_ok, fifo_overflow, fb_overflow;   // diagnostics, LEDR7-4
+    wire        line_ready, line_taken, new_frame;
+    wire [6:0]  line_num;
+    wire [15:0] frame_id;
 
     perf_monitor u_perf (
         .clk(clk_sys), .rst(rst_sys), .rx_byte(ev_byte), .latency(latency), .latency_valid(latency_valid),
@@ -141,12 +164,20 @@ module top #(
         .disp_sel(disp_sel), .clear(clear_n),
         .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5), .LEDR(LEDR));
 
+    hmi_status #(.SDRAM_MODE(SDRAM_MODE)) u_hmi (
+        .clk(clk_sys), .rst(rst_sys), .clear_n(clear_n), .snap_async(hmi_snap),
+        .line_sent(line_taken), .frame_ok(frame_ok), .fcs_err(ev_fcs), .mac_drop(ev_mac),
+        .size_err(ev_size), .rx_err(ev_rx), .ip_err(ip_err), .udp_drop(udp_drop),
+        .line_missing(line_missing), .tx_late(late), .fb_overflow(fb_overflow), .rx_fifo_sticky(fifo_overflow),
+        .link_up(link_up), .link_clk_ok(link_clk_ok), .pll_locked(pll_locked), .frame_id(frame_id),
+        .tput_x10(tput_x10), .lat_avg_us(lat_avg_us), .lat_min_us(lat_min_us), .lat_max_us(lat_max_us),
+        .sw_used({role_b, loopback, test_pat, rate_sel, inject_en, disp_sel, src_sel}),
+        .sw_phys_async(SW), .key_async(KEY), .leds(LEDR), .probe(hmi_probe));
+
     // ------------------------------------------------------------------------
     // Sending path
     // ------------------------------------------------------------------------
-    wire        line_ready, line_taken, new_frame;
-    wire [6:0]  line_num;
-    wire [15:0] frame_id;
+    // (line_ready, line_taken, new_frame, line_num, frame_id: declared above)
     line_scheduler u_sched (
         .clk_sys(clk_sys), .rst(rst_sys), .line_taken(line_taken), .line_ready(line_ready),
         .line_num(line_num), .frame_id(frame_id), .new_frame(new_frame), .late(late));
@@ -248,7 +279,7 @@ module top #(
             .avm_byteenable(avm_byteenable), .avm_read(avm_read), .avm_readdata(avm_readdata),
             .avm_readdatavalid(avm_readdatavalid), .avm_waitrequest(avm_waitrequest),
             .clk_pix(clk_pix), .rst_pix(rst_pix), .h(h), .v(v), .hsync(hsync), .vsync(vsync), .visible(visible),
-            .test_mode(SW[7]),
+            .test_mode(sw_eff[7]),
             .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
 
         sdram_ctrl u_sdram (
@@ -268,7 +299,7 @@ module top #(
             .clk_sys(clk_sys), .rst_sys(rst_sys), .wr_en(fb_wr_en), .wr_addr(fb_wr_addr), .wr_pixel(fb_wr_pixel),
             .frame_commit(frame_commit), .link_up(link_up),
             .clk_pix(clk_pix), .rst_pix(rst_pix), .h(h), .v(v), .hsync(hsync), .vsync(vsync), .visible(visible),
-            .test_mode(SW[7]),
+            .test_mode(sw_eff[7]),
             .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
         assign fb_overflow = 1'b0;
         // SDRAM idle: CKE low, command inhibit, no clock, data bus not driven

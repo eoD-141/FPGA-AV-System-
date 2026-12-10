@@ -38,6 +38,16 @@ set async_groups [list -group [get_clocks {clk_sys}] \
 if {[get_collection_size $clk_sdram] > 0} {
     lappend async_groups -group $clk_sdram
 }
+# JTAG clock (USB-Blaster, at most 6 MHz) for the PC dashboard's In-System
+# Sources and Probes instance (rtl/ip/hmi_jtag.v). Its source bits reach the
+# design only through sync_2ff / reset_sync, and the probe it captures is a
+# register that is held still between snapshots (rtl/hmi_status.v), so the
+# JTAG clock is asynchronous to every other clock. 33.333 ns (30 MHz) is the
+# value in Intel's SDC templates.
+if {[get_collection_size [get_ports -nowarn {altera_reserved_tck}]] > 0} {
+    create_clock -name altera_reserved_tck -period 33.333 [get_ports {altera_reserved_tck}]
+    lappend async_groups -group [get_clocks {altera_reserved_tck}]
+}
 set_clock_groups -asynchronous {*}$async_groups
 
 # 3. Link inputs (same as rx_test_top.sdc): the sender changes data at its

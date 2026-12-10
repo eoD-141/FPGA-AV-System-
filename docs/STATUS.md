@@ -35,6 +35,7 @@ Last result (Icarus Verilog 12.0, 9 Dec): **23 passed, 0 failed**.
 | sdram_frame_store, sdram_mem_test | Andrew | tb_sdram_frame_store (Avalon memory model) | `tb_sdram_frame_store: errors=0 -> PASS` |
 | sdram_ctrl, sdram_test_top, sdram_test.sdc | Andrew | tb_sdram_ctrl (checking SDRAM model + sdram_mem_test) | `tb_sdram_ctrl: errors=0 -> PASS` |
 | top.v, top.sdc, Quartus project | Omar / Eyad | tb_top_loopback (whole design, jumpers modelled) | `tb_top_loopback: errors=0 -> PASS` |
+| hmi_status, hmi_jtag (PC dashboard, not in the hand-off document) | Eyad | tb_hmi_status; tb_top_loopback part 3 (snapshot, PC switch override, PC clear) | `tb_hmi_status: errors=0 -> PASS` |
 | frame_buffer_sdram, SDRAM mode of top.v (row 21) | Adham / Andrew | tb_top_loopback_sdram (whole design, frames in the checking SDRAM model) | `tb_top_loopback_sdram: errors=0 -> PASS` |
 
 `tb_top_loopback` is Wave 3 rows 14 and 15 in simulation: video is sent, received, checked and shown, a whole VGA picture is compared pixel by pixel with the colour bars, and with SW4 on (1 frame in 10) the FCS errors are counted while the picture stays correct. Its line period is shortened with `SIM_FAST_LINES` so whole frames fit in a short run; every other number is the real one.
