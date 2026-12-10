@@ -25,7 +25,7 @@ module tb_perf_monitor;
         // latency samples
         for (i = 0; i < 256; i = i + 1) begin @(negedge clk); lv = 1; lat = 1000 + i; end
         @(negedge clk); lv = 0;
-        @(posedge clk); @(posedge clk);
+        repeat (4) @(posedge clk);                  // store, convert, digits (perf_monitor pipeline)
         if (lavg != 22 || lmin != 20 || lmax != 25 || lbcd != 20'h00022) begin
             errors = errors + 1; $display("ERROR latency avg %0d min %0d max %0d bcd %h", lavg, lmin, lmax, lbcd);
         end

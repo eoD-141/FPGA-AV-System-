@@ -3,11 +3,11 @@
 Every module in the hand-off document (v2.2, Section 2) now exists in `rtl/` and has a self-checking testbench in `tb/`. One command runs them all:
 
 ```bash
-bash scripts/run_all_tests.sh          # all 23 checks, about 10 minutes
-bash scripts/run_all_tests.sh quick    # skips the three long display/system tests
+bash scripts/run_all_tests.sh          # all 28 checks, about 5 minutes on 4 cores (JOBS=n to change)
+bash scripts/run_all_tests.sh quick    # skips the long display, system and frame-buffer soak tests
 ```
 
-Last result (Icarus Verilog 12.0, 9 Dec): **23 passed, 0 failed**.
+Last result (Icarus Verilog 12.0, 10 Dec): **28 passed, 0 failed**. The error and stress tests added on 10 Dec are described in `docs/STRESS_TESTS.md`.
 
 ## Modules, owners and PASS lines
 

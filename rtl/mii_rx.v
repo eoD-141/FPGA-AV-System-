@@ -139,6 +139,21 @@ module mii_rx (
     wire [9:0] rd_data;                       // {last, first, byte} on the clk side
     wire       fifo_empty;
 
+    // The read side stays in reset for as long as the write side does.
+    // rst_link is released only by link clock edges, so if this board is reset
+    // while the other board is off (no link clock), the write pointer cannot be
+    // cleared until that clock comes back. Without this, the read side would
+    // restart at 0 against the old write pointer and hand stale bytes to
+    // mac_rx, once after the reset and again when the link clock returns
+    // (found by tb_rx_stress part 3).
+    wire rst_link_s;                          // rst_link seen in the clk domain
+    sync_2ff #(.RESET_VAL(1'b1)) u_sync_rst (
+        .clk (clk),
+        .rst (rst),
+        .d   (rst_link),
+        .q   (rst_link_s)
+    );
+
     async_fifo #(
         .WIDTH     (10),
         .ADDR_BITS (5)                        // 32 words: far more than needed (clk reads 4x faster)
@@ -150,7 +165,7 @@ module mii_rx (
         .full     (fifo_full),
         .overflow (),                         // Unused: ovf_link above is the sticky version
         .rd_clk   (clk),
-        .rd_rst   (rst),
+        .rd_rst   (rst | rst_link_s),
         .rd_en    (~fifo_empty),
         .rd_data  (rd_data),
         .empty    (fifo_empty)

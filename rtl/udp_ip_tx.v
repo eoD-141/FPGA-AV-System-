@@ -35,6 +35,7 @@ module udp_ip_tx (
 
     // ---- Pixel read port of video_source (Andrew) ----
     output reg  [14:0] rd_addr = 15'd0,     // line*160 + x
+    output wire [6:0]  rd_line,             // Line that rd_addr belongs to (the line being sent)
     input  wire [11:0] rd_pixel,            // Pixel at rd_addr, one clock later
 
     // ---- From perf_monitor (Mahmoud) ----
@@ -69,6 +70,10 @@ module udp_ip_tx (
     reg [15:0] ip_id    = 16'd0;
     reg [15:0] ip_csum  = 16'd0;            // Checksum field (already inverted)
     reg [14:0] base     = 15'd0;            // l_line * 160
+    // video_source needs the line of rd_addr. line_scheduler's line_num moves on
+    // at every slot, even while this line's pixels are still being fetched (the
+    // link is slower than the slots), so it must not be used for that.
+    assign rd_line = l_line;
 
     // ---- IPv4 header checksum ----
     reg  [3:0]  ps = 4'd0;                  // PREPARE step 0..10

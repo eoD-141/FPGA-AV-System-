@@ -460,10 +460,24 @@ SWITCH_FIELDS = {                      # name -> (lowest switch, width)
 }
 
 
+LOCAL_NAMES = ("127.0.0.1", "localhost")
+
+
 def make_handler(boards):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
+
+        def _local_host(self):
+            """Refuse requests whose Host is not this PC's own name. A web page on
+            another site can point its own name at 127.0.0.1 (DNS rebinding); the
+            browser then sends that foreign name as Host and Origin, which the
+            Origin check alone would accept."""
+            name = self.headers.get("Host", "").rsplit(":", 1)[0].strip("[]").lower()
+            if name in LOCAL_NAMES:
+                return True
+            self._send(403, '{"error":"open the dashboard as http://127.0.0.1:<port>/"}')
+            return False
 
         def _send(self, code, body, ctype="application/json"):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
@@ -475,6 +489,8 @@ def make_handler(boards):
             self.wfile.write(data)
 
         def do_GET(self):
+            if not self._local_host():
+                return
             if self.path in ("/", "/index.html"):
                 with open(os.path.join(WEB_DIR, "index.html"), "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8")
@@ -486,6 +502,8 @@ def make_handler(boards):
         def do_POST(self):
             if self.path != "/api/control":
                 return self._send(404, '{"error":"not found"}')
+            if not self._local_host():
+                return
             # Same-origin only: a page on another site must not drive the boards.
             host = self.headers.get("Host", "")
             origin = self.headers.get("Origin")
@@ -494,7 +512,10 @@ def make_handler(boards):
             try:
                 n = int(self.headers.get("Content-Length", "0"))
                 req = json.loads(self.rfile.read(n) or b"{}")
-                b = boards[int(req["board"])]
+                bi = int(req["board"])
+                if not 0 <= bi < len(boards):
+                    raise ValueError("no board %d" % bi)
+                b = boards[bi]
                 act = req["action"]
                 if act == "set":
                     lo, width = SWITCH_FIELDS[req["field"]]
