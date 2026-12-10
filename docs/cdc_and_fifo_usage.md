@@ -150,7 +150,7 @@ How it behaves:
 - **Both resets** must be applied together. They come from the same `arst_n` through one `reset_sync` per clock, so normally they are. If only one side is reset, the other side sees the pointer jump and reads stale words or overwrites unread ones.
 - **A write clock that can stop** (`clk_eth_rx`): its reset cannot take effect until the clock comes back, so the two sides are no longer reset together. Hold the read side in reset for as long as the write side is: pass the write-side reset into the read clock with `sync_2ff #(.RESET_VAL(1'b1))` and OR it into `rd_rst`. `mii_rx` does this (it was bug 1 in `docs/STRESS_TESTS.md`).
 - **`ADDR_BITS` below 2** stops the build with an error that names the rule.
-- **Where Quartus puts it:** the read port is `mem[rd_bin]`, with no output register. Check the fitter's RAM summary to see whether a given instance went into M9K blocks or into logic cells.
+- **Where Quartus puts it:** in Quartus 25.1 all three instances in the design (`mii_rx` 32 × 10, `sdram_frame_store` 256 × 29 and 64 × 12) are built as one dual-clock M9K block each (fitter RAM summary, 10 Dec). For a new instance, check that summary: a FIFO that lands in logic costs one register per bit.
 
 Uses in the design, all checked by `tb_async_fifo_stress` with their own width, depth and clocks:
 

@@ -44,4 +44,14 @@ Faults that only show up as metastability (for example a binary instead of a Gra
 
 ## 5. Quartus
 
-See the pull request for the compile results of the `rx_test`, `video_stream` and `video_stream_sdram` revisions at this branch.
+Quartus Prime Lite 25.1std (Build 1129), commit 60e4d54, 10M50DAF484C7G. All three revisions: 0 errors, and every setup, hold, recovery and removal slack is positive at every corner.
+
+| Revision | LEs | Registers | M9K | Worst setup / hold, Slow 1200mV 85C (ns) | Unconstrained paths |
+|---|---|---|---|---|---|
+| `rx_test` (new) | 674 | 285 | 1 | clk_sys +9.094 / +0.341, clk_eth_rx +15.223 / +0.244 | 0 |
+| `video_stream` | 5,435 | 3,247 | 123 | clk_sys +5.868 / +0.282, clk_eth_rx +15.299 / +0.268 | JTAG pins only (tdi, tms, tdo), as on `main` |
+| `video_stream_sdram` | 5,783 | 3,591 | 36 | SDRAM clock (PLL c2) +1.876 / +0.409 (tightest, same as before), clk_sys +6.306 / +0.326 | JTAG pins only |
+
+- `rx_test`: `GPIO[20]` is promoted to a global clock (GCLK17, fan-out 66), and fast-corner hold on clk_eth_rx is +0.090 ns.
+- Fitter RAM summary: every `async_fifo` (`mii_rx` 32 × 10, `u_wf` 256 × 29, `u_rf` 64 × 12) is one dual-clock M9K block, not logic.
+- `rx_test` gives one critical warning (127005): Quartus rounds `frame_blaster`'s 302-byte ROM up to 512 words and fills the rest with 0. Only bytes 0..301 are ever read, so it is harmless. That ROM is built in logic (the only M9K used is the `mii_rx` FIFO). It was left as it is.
