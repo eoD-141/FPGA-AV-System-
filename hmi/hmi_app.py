@@ -15,7 +15,7 @@ Usage (Python 3.8+, standard library only):
     python hmi/hmi_app.py --demo     no hardware: two simulated boards (A and B)
     python hmi/hmi_app.py --bridge 127.0.0.1:2540
                                      use an hmi_bridge.tcl you started yourself
-Options: --port 8080 (web page), --quartus <folder with quartus_stp>,
+Options: --port 8080 (web page; the next free port is used if 8080 is taken), --quartus <folder with quartus_stp>,
          --no-browser, --rate 5 (snapshots per second per board).
 The page is served on http://127.0.0.1:<port>/ only (not on the network).
 """
@@ -522,7 +522,7 @@ def main():
     ap.add_argument("--demo", action="store_true", help="two simulated boards, no hardware")
     ap.add_argument("--bridge", action="append", default=[], help="host:port of a running hmi_bridge.tcl")
     ap.add_argument("--quartus", default="", help="folder that holds quartus_stp")
-    ap.add_argument("--port", type=int, default=8080, help="web page port")
+    ap.add_argument("--port", type=int, default=8080, help="web page port (the next free one is used if it is taken)")
     ap.add_argument("--bridge-port", type=int, default=2540, help="first port for the bridges")
     ap.add_argument("--rate", type=float, default=5.0, help="snapshots per second per board")
     ap.add_argument("--no-browser", action="store_true")
@@ -547,8 +547,16 @@ def main():
         links = start_bridges(stp, a.bridge_port)
 
     boards = [Board(i, l, a.rate) for i, l in enumerate(links)]
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(boards))
-    url = "http://127.0.0.1:%d/" % a.port
+    srv = None
+    for port in range(a.port, a.port + 20):       # the port may be taken by another program
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(boards))
+            break
+        except OSError:
+            print("Port %d is in use, trying %d" % (port, port + 1))
+    if srv is None:
+        sys.exit("No free port from %d to %d; pass --port <n>." % (a.port, a.port + 19))
+    url = "http://127.0.0.1:%d/" % srv.server_address[1]
     print("Dashboard: %s  (Ctrl+C to stop)" % url)
     if not a.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
