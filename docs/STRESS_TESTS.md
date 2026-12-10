@@ -74,3 +74,20 @@ Quartus Prime Lite 25.1std on Eyad's PC, branch at 2e9b9f3, both revisions, all 
 Every slack is positive at every corner. Unconstrained paths: only the JTAG pins tdi, tms and tdo, as on main. Quartus identifies the new `mii_rx` reset synchroniser (`u_sync_rst`, from `reset_sync:u_rst_link|r2` on clk_eth_rx) as a synchroniser, and its MTBF is over 1 billion years. No warning naming `mii_rx`, `udp_ip_tx`, `video_source`, `top`, `rd_line` or `rst_link` is new. The +2 registers are that synchroniser.
 
 clk_sys setup slack is lower than the last recorded run (+1.579 and +2.410 ns on main). The worst paths are inside `stats_display` and `perf_monitor`, which this branch does not change. So the change looks like fitter placement variation, not the new logic. This is an inference: main was not recompiled side by side to confirm it.
+
+## 8. clk_sys setup slack: cause and fix
+
+The lower clk_sys slack in section 7 had nothing to do with this branch's fixes. Main, 2e9b9f3 and the new head were all compiled on the same PC (Quartus 25.1std), and the 10 worst clk_sys paths were listed with quartus_sta. On main and on 2e9b9f3 the worst paths were the same ones: `stats_display`'s `good`/`errs` counters → `bin2bcd16` → mode mux → leading-zero blanking → segment decode → HEX registers, all in one clock. That is 17.4 to 18.3 ns of data delay in a 20 ns period. Next came `udp_ip_rx` latency → `perf_monitor` add, multiply and compare → `lat_avg_us`. The drop from main to 2e9b9f3 was placement variation on a path that was already marginal.
+
+Fix (3de2008): the BCD digits are registered in `stats_display` and `perf_monitor`, and the latency conversion is split over two clocks. The display is one clock later, which is not visible. `tb_perf_monitor` waits two more clocks for the readings.
+
+| Build | clk_sys worst setup, Slow 85C / Slow 0C / Fast 0C (ns) | clk_sys worst hold, Slow 85C (ns) | LEs / registers |
+|---|---|---|---|
+| main, normal | +1.579 / +2.998 / +12.002 | +0.241 | 5,457 / 3,164 |
+| main, SDRAM | +2.410 / +3.703 / +12.400 | +0.236 | 5,758 / 3,508 |
+| 2e9b9f3, normal | +1.190 / +2.681 / +11.855 | +0.241 | 5,441 / 3,166 |
+| 2e9b9f3, SDRAM | +1.335 / +2.700 / +12.021 | +0.258 | 5,818 / 3,510 |
+| **3de2008, normal** | **+5.844** / +6.946 / +13.733 | +0.231 | 5,453 / 3,247 |
+| **3de2008, SDRAM** | **+6.370** / +7.440 / +14.064 | +0.285 | 5,793 / 3,591 |
+
+All six builds have 0 errors and 0 critical warnings, and every other clock still has positive slack. The worst clk_sys path is now a single `bin2bcd16` (counter → registered digits, about 14 ns). A pipelined converter would add more margin, but it is not needed. In the SDRAM build, the tightest clock is now PLL clk2 (the SDRAM controller: +1.876 ns on main and on 3de2008, +1.411 ns on 2e9b9f3). That logic is not part of this branch.
