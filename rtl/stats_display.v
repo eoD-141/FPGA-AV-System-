@@ -84,9 +84,17 @@ module stats_display (
     assign LEDR[9:8] = disp_sel;
 
     // ---- Digits ----
-    wire [19:0] good_bcd, errs_bcd;
-    bin2bcd16 u_bg (.bin(good), .bcd(good_bcd));
-    bin2bcd16 u_be (.bin(errs), .bcd(errs_bcd));
+    // The digits are registered (one clock late, invisible on the display):
+    // counter -> double dabble -> mode mux -> blanking -> segments in one clock
+    // was the longest clk_sys path in Quartus.
+    wire [19:0] good_bcd_c, errs_bcd_c;
+    reg  [19:0] good_bcd = 20'd0, errs_bcd = 20'd0;
+    bin2bcd16 u_bg (.bin(good), .bcd(good_bcd_c));
+    bin2bcd16 u_be (.bin(errs), .bcd(errs_bcd_c));
+    always @(posedge clk) begin
+        good_bcd <= good_bcd_c;
+        errs_bcd <= errs_bcd_c;
+    end
 
     reg [19:0] d;           // 5 digits to show
     reg [4:0]  min_digits;  // digits never blanked (2 for "x.y")

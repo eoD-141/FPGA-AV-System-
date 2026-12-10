@@ -24,8 +24,8 @@ module perf_monitor (
     output reg  [15:0] lat_avg_us  = 16'd0,
     output reg  [15:0] lat_min_us  = 16'd0,
     output reg  [15:0] lat_max_us  = 16'd0,
-    output wire [19:0] tput_bcd,                  // 5 digits of tput_x10
-    output wire [19:0] lat_bcd                    // 5 digits of lat_avg_us
+    output reg  [19:0] tput_bcd    = 20'd0,       // 5 digits of tput_x10 (one clock after it)
+    output reg  [19:0] lat_bcd     = 20'd0        // 5 digits of lat_avg_us (one clock after it)
 );
     `include "project_params.vh"
 
@@ -64,24 +64,46 @@ module perf_monitor (
     wire [39:0] sum_n = sum + {8'd0, latency};
     wire [31:0] mn_n  = (latency < mn) ? latency : mn;
     wire [31:0] mx_n  = (latency > mx) ? latency : mx;
+    // Two steps, for timing: on the 256th sample the 40-bit sum, min and max
+    // are stored (end_*), and on the next clock they are converted to us. The
+    // add, the multiply and the compare in one clock were among the longest
+    // clk_sys paths in Quartus.
+    reg [31:0] end_avg = 32'd0, end_min = 32'd0, end_max = 32'd0;
+    reg        end_v   = 1'b0;
     always @(posedge clk) begin
+        end_v <= 1'b0;
         if (rst) begin
             sum <= 40'd0; mn <= 32'hFFFFFFFF; mx <= 32'd0; n <= 0;
             lat_avg_us <= 16'd0; lat_min_us <= 16'd0; lat_max_us <= 16'd0;
-        end else if (latency_valid) begin
-            n <= n + 1'b1;
-            if (&n) begin                         // 256th sample: publish and restart
-                lat_avg_us <= to_us(sum_n[39:LAT_SAMPLES_LOG2]);
-                lat_min_us <= to_us(mn_n);
-                lat_max_us <= to_us(mx_n);
-                sum <= 40'd0; mn <= 32'hFFFFFFFF; mx <= 32'd0;
-            end else begin
-                sum <= sum_n; mn <= mn_n; mx <= mx_n;
+        end else begin
+            if (latency_valid) begin
+                n <= n + 1'b1;
+                if (&n) begin                     // 256th sample: publish and restart
+                    end_avg <= sum_n[39:LAT_SAMPLES_LOG2];
+                    end_min <= mn_n;
+                    end_max <= mx_n;
+                    end_v   <= 1'b1;
+                    sum <= 40'd0; mn <= 32'hFFFFFFFF; mx <= 32'd0;
+                end else begin
+                    sum <= sum_n; mn <= mn_n; mx <= mx_n;
+                end
+            end
+            if (end_v) begin
+                lat_avg_us <= to_us(end_avg);
+                lat_min_us <= to_us(end_min);
+                lat_max_us <= to_us(end_max);
             end
         end
     end
 
     // ---- 4. Decimal digits ----
-    bin2bcd16 u_bcd_t (.bin(tput_x10),   .bcd(tput_bcd));
-    bin2bcd16 u_bcd_l (.bin(lat_avg_us), .bcd(lat_bcd));
+    // bin2bcd16 is a deep chain of adders; its result is registered so that it
+    // does not add to the paths into stats_display's HEX registers.
+    wire [19:0] tput_bcd_c, lat_bcd_c;
+    bin2bcd16 u_bcd_t (.bin(tput_x10),   .bcd(tput_bcd_c));
+    bin2bcd16 u_bcd_l (.bin(lat_avg_us), .bcd(lat_bcd_c));
+    always @(posedge clk) begin
+        tput_bcd <= tput_bcd_c;
+        lat_bcd  <= lat_bcd_c;
+    end
 endmodule
