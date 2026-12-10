@@ -3,7 +3,7 @@
 //                     (Andrew, Wave 1 row 7). Used by udp_ip_tx on Board A and
 //                     by preview on clk_pix.
 //
-// y = line_num, x = rd_addr - y*160. rd_pixel = {R,G,B} (4 bits each),
+// y = line_num (the line being sent, udp_ip_tx rd_line), x = rd_addr - y*160. rd_pixel = {R,G,B} (4 bits each),
 // registered: valid one clock after rd_addr.
 //   src_sel 00  colour bars: bar = x >> 4, colours FFF FF0 0FF 0F0 F0F F00 00F 000 888 F80
 //   src_sel 01  gradient: R = x[7:4], G = y[6:3], B = frame[5:2]

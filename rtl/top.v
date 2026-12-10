@@ -184,16 +184,17 @@ module top #(
 
     wire [14:0] rd_addr;
     wire [11:0] rd_pixel;
+    wire [6:0]  rd_line;                     // line of rd_addr (from udp_ip_tx, not line_scheduler)
     video_source #(.HAS_IMAGE(1)) u_src (
         .clk(clk_sys), .rst(rst_sys), .src_sel(src_sel), .new_frame(new_frame),
-        .line_num(line_num), .rd_addr(rd_addr), .rd_pixel(rd_pixel));
+        .line_num(rd_line), .rd_addr(rd_addr), .rd_pixel(rd_pixel));
 
     wire [7:0] u_d, m_d, e_d;
     wire       u_v, u_s, u_e, u_r, m_v, m_s, m_e, m_r, e_v, e_s, e_e, e_r;
 
     udp_ip_tx u_udp_tx (
         .clk(clk_sys), .rst(rst_sys), .line_ready(line_ready), .line_num(line_num), .frame_id(frame_id),
-        .line_taken(line_taken), .rd_addr(rd_addr), .rd_pixel(rd_pixel), .timestamp(timestamp),
+        .line_taken(line_taken), .rd_addr(rd_addr), .rd_line(rd_line), .rd_pixel(rd_pixel), .timestamp(timestamp),
         .my_mac(my_mac), .dest_mac(dest_mac), .my_ip(my_ip), .dest_ip(dest_ip),
         .out_data(u_d), .out_valid(u_v), .out_sop(u_s), .out_eop(u_e), .out_ready(u_r));
 
