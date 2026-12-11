@@ -180,6 +180,15 @@ class TestWebApi(unittest.TestCase):
         self.assertEqual(self.get("/etc/passwd")[0], 404)
         self.assertEqual(self.post({"board": 0})[0], 400)          # no action
 
+    def test_static_files(self):
+        st, body = self.get("/img/btn_test.png")
+        self.assertEqual(st, 200)
+        self.assertTrue(body.startswith(b"\x89PNG"))
+        self.assertEqual(self.get("/fonts/Michroma-Regular.ttf")[0], 200)
+        for bad in ("/img/../hmi_app.py", "/img/%2e%2e/hmi_app.py", "/img/nope.png", "/fonts/OFL.txt",
+                    "/img/btn_test.png?x", "/web/index.html", "/img/sub/btn_test.png"):
+            self.assertEqual(self.get(bad)[0], 404, bad)
+
     def test_set_and_release(self):
         st, _ = self.post({"board": 0, "action": "set", "field": "rate", "value": 3})
         self.assertEqual(st, 200)

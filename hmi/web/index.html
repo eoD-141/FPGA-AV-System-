@@ -3,140 +3,231 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FPGA Video Link · HMI</title>
-<meta name="claude:search" content="An operator dashboard (HMI) for a video link between two FPGA boards, with a built-in simulation of both boards. You flip board switches, change video source, inject errors and change the wiring, and watch the VGA monitors, seven-segment displays, LEDs, counters and charts react. It looks like a monitoring console with a green circuit-board panel beside each video monitor.">
+<title>FPGA AV Link · HMI</title>
+<meta name="claude:search" content="An operator dashboard (HMI) for an audio and video link between two FPGA boards, styled like a carbon-fibre racing wheel: a shift-light bar for link load, a central video screen, live counters, colour-coded round buttons and numbered rotary dials that set the board switches. It has a built-in simulation of both boards.">
 <style>
+/* Look: approved race-wheel design (board AF v2). Michroma is bundled in
+   fonts/ (SIL OFL, fonts/OFL.txt); the buttons, knobs and carbon plate in
+   img/ are three.js renders (sources in the project's design files). */
+@font-face { font-family: "Michroma"; src: url("fonts/Michroma-Regular.ttf") format("truetype"); font-display: swap; }
 :root {
-  color-scheme: light;
-  --bg: #f4f4f2; --surface-1: #ffffff; --surface-2: #f7f7f5; --line: #e2e2de;
-  --text-primary: #191919; --text-secondary: #666666; --text-muted: #8a8a86;
-  --series-1: #257de0; --accent: #257de0;
-  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
-  --led-off: #d9d6d0; --led-on: #e5322f;
-  --grid: #ececea;
-  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
-  --sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #111111; --surface-1: #191919; --surface-2: #202020; --line: #2e2e2e;
-    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #777777;
-    --series-1: #338ced; --accent: #338ced;
-    --led-off: #3a3434; --led-on: #ff4a44; --grid: #262626;
-  }
+  --ink: #f6f5f1; --mute: #c4c3bd; --dim: #94938e;
+  --ok: #4be27f; --bad: #ff5a4e; --warn: #f2c14b; --pc: #7fb7ff;
+  --yellow: #b68c12; --purple: #56318f; --blue: #18519a; --orange: #b04e1c; --red: #93211c; --green: #1f6b36;
+  --f: "Michroma", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text-primary); font: 14px/1.4 var(--sans); }
-header { display: flex; align-items: baseline; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--surface-1); }
-header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
-header .sub { color: var(--text-secondary); font-size: 13px; }
-header .clock { margin-left: auto; font: 12px var(--mono); color: var(--text-muted); }
-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 18px; padding: 18px 24px 32px; }
-.board { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.bhead { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.bhead h2 { margin: 0; font-size: 16px; }
-.bhead .cable { color: var(--text-muted); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pill { margin-left: auto; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
-.pill.ok { color: var(--good); border-color: var(--good); }
-.pill.bad { color: var(--critical); border-color: var(--critical); }
-.pill.warn { color: var(--text-primary); border-color: var(--warning); }
-.errbar { padding: 8px 16px; background: color-mix(in srgb, var(--critical) 12%, transparent); color: var(--text-primary); font-size: 13px; border-bottom: 1px solid var(--line); }
-.sec { padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.sec:last-child { border-bottom: 0; }
-.sec h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--text-secondary); font-weight: 600; }
-.status { display: flex; flex-wrap: wrap; gap: 6px 18px; }
-.st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.st .ic { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; }
-.st.on .ic { background: var(--good); }
-.st.off .ic { background: var(--critical); }
-.st.na .ic { background: var(--text-muted); }
-.leds { display: flex; gap: 6px; align-items: flex-end; margin-top: 10px; }
-.led { display: flex; flex-direction: column; align-items: center; gap: 3px; font: 10px var(--mono); color: var(--text-muted); }
-.led i { width: 12px; height: 18px; border-radius: 3px; background: var(--led-off); display: block; }
-.led.on i { background: var(--led-on); box-shadow: 0 0 6px var(--led-on); }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.kpi { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
-.kpi .l { font-size: 12px; color: var(--text-secondary); }
-.kpi .v { font: 600 24px/1.2 var(--mono); margin-top: 2px; }
-.kpi .v small { font: 12px var(--sans); color: var(--text-secondary); margin-left: 3px; }
-.kpi .s { font-size: 11px; color: var(--text-muted); margin-top: 2px; font-family: var(--mono); }
-.charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.chart { position: relative; }
-.chart .t { font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
-.chart svg { width: 100%; height: 90px; display: block; }
-.chart .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; font: 11px var(--mono); white-space: nowrap; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-td, th { padding: 4px 6px; text-align: right; font-family: var(--mono); }
-th { font: 600 11px var(--sans); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid var(--line); }
-td:first-child, th:first-child { text-align: left; font-family: var(--sans); }
-tr.hot td { color: var(--critical); }
-tr.sep td { border-top: 1px solid var(--line); }
-.ctrls { display: grid; grid-template-columns: 130px max-content 1fr; gap: 8px 10px; align-items: center; }
-.ctrls .name { font-size: 13px; }
-.ctrls .name small { display: block; color: var(--text-muted); font: 11px var(--mono); }
-.seg { justify-self: start; display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
-.seg button { border: 0; border-right: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); padding: 5px 10px; font: 13px var(--sans); cursor: pointer; }
-.seg button:last-child { border-right: 0; }
-.seg button:hover { background: var(--surface-2); }
-.seg button.sel { background: var(--accent); color: #fff; }
-.src { font-size: 11px; }
-.src.pc { color: var(--accent); }
-.src.pc a { color: var(--text-secondary); margin-left: 6px; cursor: pointer; text-decoration: underline; }
-.src.hw { color: var(--text-muted); }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.btn { border: 1px solid var(--line); background: var(--surface-2); color: var(--text-primary); border-radius: 7px; padding: 7px 14px; font: 13px var(--sans); cursor: pointer; }
-.btn:hover { border-color: var(--text-secondary); }
-.btn.danger { color: var(--critical); border-color: var(--critical); }
-.hint { color: var(--text-muted); font-size: 12px; margin-top: 8px; }
-.empty { padding: 40px; color: var(--text-secondary); }
-@media (max-width: 640px) { main { grid-template-columns: 1fr; padding: 12px; } .kpis { grid-template-columns: repeat(2, 1fr); } .charts { grid-template-columns: 1fr; } .ctrls { grid-template-columns: 1fr; } }
+html, body { margin: 0; height: 100%; background: #16171a; color: var(--ink); font-family: var(--f); overflow: hidden; }
+#app { display: flex; flex-direction: column; height: 100%; }
+#stagebox { flex: 1; position: relative; min-height: 0; }
+#wheel { position: absolute; left: 50%; top: 50%; width: 1440px; height: 900px; transform-origin: 0 0; border-radius: 40px; overflow: hidden; background: #0a0a0b; }
+#wheel .abs { position: absolute; }
+.plate { left: 0; top: 0; width: 1440px; height: 900px; }
+.light { inset: 0; pointer-events: none; border-radius: 40px;
+  background: radial-gradient(ellipse 70% 60% at 30% 20%, rgba(255,255,255,.05), rgba(255,255,255,0) 60%),
+              linear-gradient(rgba(78,80,86,.3), rgba(78,80,86,.3)),
+              radial-gradient(ellipse 90% 80% at 50% 110%, rgba(0,0,0,.15), rgba(0,0,0,0) 60%); }
+.t-mute { color: var(--mute); } .t-dim { color: var(--dim); }
+.nowrap { white-space: nowrap; }
 
-/* ---- simulation mode ---- */
-.simbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 24px; background: color-mix(in srgb, var(--warning) 16%, var(--surface-1)); border-bottom: 1px solid var(--line); font-size: 13px; }
-.simbar b { font-weight: 600; }
-.simbar select { font: 13px var(--sans); padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); }
-.simbar .note { color: var(--text-secondary); flex-basis: 100%; font-size: 12px; }
-.face { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
-.monitor { background: #0b0b0b; border-radius: 8px; padding: 8px 8px 6px; }
-.monitor canvas { width: 304px; height: 228px; display: block; image-rendering: pixelated; background: #000; border-radius: 2px; }
-.monitor .cap { color: #bbb; font-size: 11px; margin-top: 5px; text-align: center; }
-.pcb { background: #14342a; border-radius: 8px; padding: 10px 12px; color: #d9e6dc; }
-.pcb .row { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
-.pcb .lbl { font: 10px var(--mono); color: #9fbfa9; }
+/* LEDs */
+.led { position: absolute; border-radius: 50%; border: 2px solid #0b0b0c; }
+.led.off { background: radial-gradient(circle at 40% 35%, var(--c88) 0, var(--c44) 45%, #1a1a1d 100%); box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); }
+.led.on { background: radial-gradient(circle at 40% 35%, #fff 0, var(--c) 45%, var(--c) 100%); box-shadow: 0 0 10px var(--c), 0 0 2px var(--c); }
+
+/* recessed screens */
+.bezel { border-radius: 18px; background: linear-gradient(180deg, #2a2b2e, #111214); padding: 6px;
+  box-shadow: 0 2px 0 rgba(255,255,255,.06) inset, 0 10px 24px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.05); }
+.glass { width: 100%; height: 100%; border-radius: 12px; background: #050607; overflow: hidden; position: relative;
+  box-shadow: inset 0 3px 10px rgba(0,0,0,.9), inset 0 0 0 1px rgba(255,255,255,.04); }
+#vga { width: 100%; height: 100%; display: block; image-rendering: pixelated; background: #000; }
+
+/* data pods */
+.pod .title { padding: 14px 18px 4px; font-size: 13px; letter-spacing: 2px; color: var(--mute); }
+.pod .row { display: flex; align-items: baseline; justify-content: space-between; margin: 0 18px; padding: 6px 0; border-top: 1px solid #15181a; }
+.pod .row.big { padding: 9px 0; }
+.pod .l { font-size: 12px; letter-spacing: .5px; color: var(--mute); white-space: nowrap; }
+.pod .v { font-size: 17px; white-space: nowrap; }
+.pod .row.big .v { font-size: 25px; }
+.pod .u { font-size: 11px; color: var(--dim); margin-left: 6px; }
+.v.ok { color: var(--ok); text-shadow: 0 0 8px #4be27f55; }
+.v.bad { color: var(--bad); text-shadow: 0 0 8px #ff5a4e55; }
+.v.na { color: var(--dim); }
+
+/* round hardware buttons */
+.hw { position: absolute; width: 140px; height: 140px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.hw img { position: absolute; left: 16px; top: 0; width: 108px; height: 108px; transition: transform .06s, filter .06s; pointer-events: none; }
+.hw:active img, .hw.press img { transform: scale(.955) translateY(1px); filter: brightness(.88); }
+.hw:disabled { cursor: default; } .hw:disabled img { filter: grayscale(.6) brightness(.6); }
+.hw .bl { position: absolute; left: 104px; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: #1a1f1b; box-shadow: inset 0 1px 1px rgba(0,0,0,.8); }
+.hw[aria-pressed="true"] .bl, .hw.lit .bl { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.hw .nm { position: absolute; left: 0; top: 94px; width: 140px; text-align: center; font-size: 11px; letter-spacing: .5px; white-space: nowrap; }
+.hw .sb { position: absolute; left: 0; top: 111px; width: 140px; text-align: center; font-size: 8px; letter-spacing: .5px; color: var(--mute); white-space: nowrap; }
+.hw .sb .pc { color: var(--pc); }
+.hw.small { width: 68px; height: 68px; } .hw.small img { left: 0; width: 68px; height: 68px; }
+:focus-visible { outline: 2px solid var(--pc); outline-offset: 3px; border-radius: 12px; }
+
+/* rotary dials */
+.dial { position: absolute; width: 360px; height: 360px; pointer-events: none; }
+.dial svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.dial .pos { cursor: pointer; pointer-events: auto; }
+.dial .knob { pointer-events: auto; }
+.dial .knob { position: absolute; left: 108px; top: 108px; width: 144px; height: 144px; cursor: pointer; border-radius: 50%; }
+.dial .knob img { width: 144px; height: 144px; pointer-events: none; }
+.dial .dt { position: absolute; left: 30px; top: 296px; width: 300px; text-align: center; font-size: 12px; letter-spacing: 2px; white-space: nowrap; }
+.dial .dt i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 8px; }
+.dial .dt .pc { color: var(--pc); }
+
+/* switch mirror */
+.sws { display: flex; justify-content: space-between; margin-top: 18px; }
+.sw { display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; padding: 0; cursor: pointer; font: 8px var(--f); color: var(--mute); position: relative; }
+.sw .bd { width: 11px; height: 24px; border-radius: 3px; background: #1b1c1f; box-shadow: inset 0 1px 3px rgba(0,0,0,.9); position: relative; }
+.sw .kn { position: absolute; left: 1px; width: 9px; height: 11px; border-radius: 2px; background: #55555a; bottom: 1px; }
+.sw.up .kn { top: 1px; bottom: auto; background: #cfcdc6; }
+.sw.pcset .bd { box-shadow: inset 0 1px 3px rgba(0,0,0,.9), 0 0 0 1px var(--pc); }
+
+/* toast, help, simulation bar */
+#toast { left: 400px; top: 600px; width: 640px; text-align: center; font-size: 11px; letter-spacing: 1px; color: var(--bad); min-height: 14px; }
+#simbar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 8px 20px; font: 11px var(--f); letter-spacing: .5px; color: var(--mute); background: #0e0f11; border-bottom: 1px solid #26272b; }
+#simbar[hidden] { display: none; }
+#simbar b { color: var(--warn); font-weight: normal; letter-spacing: 1.5px; }
+#simbar select { font: 11px var(--f); background: #1b1c1f; color: var(--ink); border: 1px solid #3a3b40; border-radius: 6px; padding: 3px 6px; }
+#help { position: fixed; inset: 0; margin: auto; width: min(920px, 94vw); max-height: 88vh; overflow: auto; background: #101113; color: var(--ink); border: 1px solid #3a3b40; border-radius: 16px; padding: 22px 26px; font: 12px/1.7 var(--f); box-shadow: 0 30px 80px rgba(0,0,0,.7); }
+#help::backdrop { background: rgba(0,0,0,.6); }
+#help h2 { font-size: 15px; letter-spacing: 2px; font-weight: normal; margin: 0 0 12px; }
+#help h3 { font-size: 11px; letter-spacing: 2px; color: var(--mute); font-weight: normal; margin: 18px 0 6px; }
+#help table { width: 100%; border-collapse: collapse; font-size: 11px; }
+#help td, #help th { padding: 4px 6px; text-align: left; border-bottom: 1px solid #222327; vertical-align: top; }
+#help th { color: var(--mute); font-weight: normal; letter-spacing: 1px; }
+#help td.n { text-align: right; white-space: nowrap; }
+#help tr.hot td { color: var(--bad); }
+#help .close { position: absolute; right: 18px; top: 16px; background: #1b1c1f; color: var(--ink); border: 1px solid #3a3b40; border-radius: 8px; font: 11px var(--f); padding: 6px 12px; cursor: pointer; }
+
+/* simulation bench (only in simulation mode) */
+body.simmode { overflow: auto; }
+body.simmode #app { height: auto; min-height: 100%; }
+body.simmode #stagebox { flex: none; }
+html:has(body.simmode) { overflow: auto; height: auto; }
+#bench { display: grid; grid-template-columns: minmax(0, 1fr) 200px minmax(0, 1fr); gap: 18px; padding: 8px 24px 40px; max-width: 1440px; margin: 0 auto; align-items: start; }
+#bench[hidden] { display: none; }
+.pcb { background: linear-gradient(180deg, #1c1d20, #111214); border: 1px solid #2a2b30; border-radius: 18px; padding: 16px 18px; box-shadow: 0 10px 24px rgba(0,0,0,.45); }
+.pcb.viewed { border-color: #4a74ff88; }
+.bhd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.bt { font-size: 13px; letter-spacing: 2px; }
+.showbtn { font: 10px var(--f); letter-spacing: 1px; background: #1b1c1f; color: var(--ink); border: 1px solid #3a3b40; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.showbtn:disabled { color: var(--pc); border-color: #4a74ff66; cursor: default; }
+.monbox { background: #050607; border-radius: 12px; padding: 8px; box-shadow: inset 0 3px 10px rgba(0,0,0,.9); }
+.mon { width: 100%; aspect-ratio: 4 / 3; display: block; image-rendering: pixelated; background: #000; border-radius: 4px; }
+.cap { font-size: 9px; letter-spacing: 1px; color: var(--mute); text-align: center; margin-top: 6px; }
+.prow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; margin-top: 12px; }
+.lbl { font-size: 8px; letter-spacing: 1px; color: var(--dim); margin-left: 6px; }
 .hex7 { display: flex; gap: 4px; background: #0a0a0a; padding: 6px 8px; border-radius: 4px; }
 .hex7 svg { width: 22px; height: 36px; }
-.pcb .led { color: #9fbfa9; }
-.pcb .led i { background: #3b2525; }
-.pcb .led.on i { background: #ff3b30; box-shadow: 0 0 6px #ff3b30; }
-.swt { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; user-select: none; font: 10px var(--mono); color: #9fbfa9; position: relative; }
-.swt .body { width: 14px; height: 28px; background: #222; border-radius: 3px; position: relative; border: 1px solid #555; }
-.swt .knob { position: absolute; left: 1px; width: 10px; height: 12px; background: #e8e8e8; border-radius: 2px; }
-.swt.up .knob { top: 1px; } .swt:not(.up) .knob { bottom: 1px; }
-.swt .pc { position: absolute; top: -12px; font: 9px var(--sans); color: #7fb7ff; }
-.swt.ovr .body { opacity: .55; }
-.key { border: 1px solid #555; background: #2a2a2a; color: #ddd; border-radius: 50%; width: 34px; height: 34px; font: 10px var(--mono); cursor: pointer; }
-.key.down { background: #111; box-shadow: inset 0 2px 4px #000; }
-@media (max-width: 640px) { .face { grid-template-columns: 1fr; } }
+.ledr { display: flex; gap: 6px; }
+.lr { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 8px; color: var(--dim); }
+.lr i { width: 10px; height: 16px; border-radius: 3px; background: #3b2525; display: block; }
+.lr.on i { background: #ff3b30; box-shadow: 0 0 6px #ff3b30; }
+.physw { display: flex; gap: 7px; }
+.psw { display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0; padding: 0; cursor: pointer; font: 8px var(--f); color: var(--dim); }
+.psw .pc { font-size: 7px; color: var(--pc); visibility: hidden; }
+.psw.ovr .pc { visibility: visible; } .psw.ovr .bd { opacity: .55; }
+.psw .bd { width: 14px; height: 28px; background: #222; border-radius: 3px; position: relative; border: 1px solid #555; display: block; }
+.psw .kn { position: absolute; left: 1px; width: 10px; height: 12px; background: #e8e8e8; border-radius: 2px; bottom: 1px; }
+.psw.up .kn { top: 1px; bottom: auto; }
+.pkey { border: 1px solid #555; background: #2a2a2a; color: #ddd; border-radius: 50%; width: 40px; height: 40px; font: 8px var(--f); cursor: pointer; }
+.pkey:active { background: #111; box-shadow: inset 0 2px 4px #000; }
+.mid { text-align: center; padding-top: 70px; }
+.ctitle { font-size: 10px; letter-spacing: 2px; color: var(--mute); }
+.cable { width: 100%; height: 260px; }
+.cable .wire { stroke: #2b2c31; stroke-width: 6; stroke-linecap: round; }
+.cable .flow { stroke: #3a3b40; stroke-width: 2.5; stroke-dasharray: 6 10; fill: none; }
+.cable .head { fill: none; stroke: #3a3b40; stroke-width: 2.5; }
+.cable .on .flow, .cable .flow.loop.on { stroke: var(--ok); animation: flow .6s linear infinite; }
+.cable .on .flow.rev { animation-direction: reverse; }
+.cable .on .head { stroke: var(--ok); }
+@keyframes flow { to { stroke-dashoffset: -16; } }
+@media (prefers-reduced-motion: reduce) { .cable .flow { animation: none !important; } }
+.cnote { font-size: 9px; letter-spacing: 1px; color: var(--mute); line-height: 1.9; }
+@media (max-width: 900px) { #bench { grid-template-columns: 1fr; } .mid { padding-top: 0; } .cable { height: 160px; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
 <body>
-<header>
-  <h1>FPGA Video Link</h1>
-  <span class="sub">Ethernet / IPv4 / UDP video between DE10-Lite boards · operator panel</span>
-  <span class="clock" id="clock"></span>
-</header>
-<div class="simbar" id="simbar" hidden>
-  <b>Simulation</b> two modelled DE10-Lite boards, no hardware
-  <label>Wiring <select id="wiring">
-    <option value="ab">Board A → Board B (one cable, as in the README)</option>
+<div id="app">
+<div id="simbar" hidden>
+  <b>SIMULATION</b><span>Two modelled boards, no hardware.</span>
+  <label>WIRING <select id="wiring">
     <option value="both">A ↔ B (two cables)</option>
+    <option value="ab">Board A → Board B (one cable)</option>
     <option value="loop">Loopback jumpers on each board</option>
     <option value="none">Nothing connected</option>
   </select></label>
-  <span class="note">A JavaScript model of the design's behaviour (rates, video sources, error injection, MAC check, LEDs, HEX, VGA, and the HMI snapshot path), not the Verilog. Click the board switches and keys, or use the dashboard controls. Throughput and latency values are modelled.</span>
+  <span>A JavaScript model of the design, not the Verilog. Throughput, latency and audio state are modelled.</span>
 </div>
-<main id="boards"><div class="empty">Connecting to the dashboard server…</div></main>
+<div id="stagebox">
+<div id="wheel" role="application" aria-label="FPGA AV link dashboard">
+  <img class="abs plate" src="img/plate.jpg" alt="">
+  <div class="abs light"></div>
+
+  <!-- header -->
+  <div class="abs" style="left:70px;top:44px;font-size:20px;letter-spacing:3px">FPGA AV LINK</div>
+  <div class="abs t-mute nowrap" id="sub" style="left:70px;top:72px;font-size:11px;letter-spacing:1.5px">—</div>
+  <div id="shift" role="meter" aria-label="Link load" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+  <div class="abs t-mute" id="loadcap" style="left:520px;top:72px;width:400px;text-align:center;font-size:11px;letter-spacing:1.5px">LINK LOAD — %</div>
+  <div class="abs nowrap" id="pill" role="status" style="right:70px;top:44px;font-size:12px;letter-spacing:2px;text-align:right">—</div>
+  <div class="abs t-mute nowrap" id="cable" style="right:70px;top:72px;font-size:11px;letter-spacing:1.5px;text-align:right;max-width:420px;overflow:hidden;text-overflow:ellipsis">JTAG BRIDGE</div>
+
+  <!-- video screen, alone in the middle -->
+  <div class="abs bezel" style="left:400px;top:104px;width:640px;height:480px"><div class="glass"><canvas id="vga" width="160" height="120" role="img" aria-label="Video screen"></canvas></div></div>
+  <div id="sideleds"></div>
+  <div class="abs t-mute" style="left:338px;top:222px;width:80px;text-align:center;font-size:8px;letter-spacing:1px;z-index:2">VIDEO</div>
+  <div class="abs t-mute" style="left:1022px;top:222px;width:80px;text-align:center;font-size:8px;letter-spacing:1px;z-index:2">AUDIO</div>
+  <div class="abs" id="toast" role="alert"></div>
+
+  <!-- data pods -->
+  <div class="abs bezel" style="left:70px;top:104px;width:290px;height:286px"><div class="glass pod">
+    <div class="title">VIDEO</div>
+    <div class="row big"><span class="l">FRAME RATE</span><span class="v" id="p-fps">—<span class="u">FPS</span></span></div>
+    <div class="row"><span class="l">LINES</span><span class="v" id="p-lines">—<span class="u">/S</span></span></div>
+    <div class="row"><span class="l">LATENCY</span><span class="v" id="p-lat">—<span class="u">µS</span></span></div>
+    <div class="row"><span class="l">MISSING LINES</span><span class="v" id="p-miss">—</span></div>
+    <div class="row"><span class="l">FRAME ERRORS</span><span class="v" id="p-err">—</span></div>
+  </div></div>
+  <div class="abs bezel" style="left:1080px;top:104px;width:290px;height:286px"><div class="glass pod">
+    <div class="title">LINK + AUDIO</div>
+    <div class="row big"><span class="l">LINK RATE</span><span class="v" id="p-tput">—<span class="u">MBPS</span></span></div>
+    <div class="row"><span class="l">AUDIO</span><span class="v" id="p-aud">—</span></div>
+    <div class="row"><span class="l">AUDIO FAULT</span><span class="v" id="p-audf">—</span></div>
+    <div class="row"><span class="l">SENDER LATE</span><span class="v" id="p-late">—</span></div>
+    <div class="row"><span class="l">RX OVERFLOW</span><span class="v" id="p-ovf">—</span></div>
+  </div></div>
+
+  <!-- buttons (filled in by script) -->
+  <div id="buttons"></div>
+  <!-- dials (filled in by script) -->
+  <div id="dials"></div>
+
+  <!-- scene card and switch mirror -->
+  <div class="abs bezel" style="left:70px;top:652px;width:212px;height:190px"><div class="glass" style="padding:16px">
+    <div class="t-mute" id="sc-n" style="font-size:11px;letter-spacing:2px">SCENE</div>
+    <div id="sc-name" class="nowrap" style="font-size:16px;margin-top:10px">—</div>
+    <div class="t-mute" id="sc-desc" style="font-size:10px;margin-top:12px;line-height:1.75"></div>
+  </div></div>
+  <div class="abs bezel" style="left:1158px;top:652px;width:212px;height:190px"><div class="glass" style="padding:16px">
+    <div class="t-mute" style="font-size:11px;letter-spacing:2px">SWITCHES</div>
+    <div class="sws" id="sws" role="group" aria-label="Board switches SW9 to SW0"></div>
+    <div class="t-mute" id="keys" style="font-size:10px;margin-top:16px;line-height:1.8">—</div>
+  </div></div>
+</div>
+</div>
+<div id="bench" hidden aria-label="Simulated boards"></div>
+</div>
+
+<dialog id="help" aria-labelledby="help-h">
+  <button class="close" id="help-close">CLOSE</button>
+  <h2 id="help-h">HOW THE WHEEL WORKS</h2>
+  <div id="help-body"></div>
+</dialog>
 
 <script>
 "use strict";
@@ -172,6 +263,9 @@ const SIM_COUNTERS = [["sent", "Lines sent"], ["good", "Good lines received"], [
 const SIM_ERROR_KEYS = ["fcs", "mac_drop", "size", "rx_err", "ip_err", "udp_drop"];
 const BARS = [0xFFF, 0xFF0, 0x0FF, 0x0F0, 0xF0F, 0xF00, 0x00F, 0x000, 0x888, 0xF80];
 const LINE_RATE = 3600, BYTES_PER_FRAME = 312, HOLD_S = 0.05, LINK_DOWN_S = 0.010;
+// Audio rides the same link as UDP port 5001: 80 samples (240 bytes) per packet
+// at 48.83 kHz is about 610 packets/s, about 1.6 Mbps on the wire (README).
+const AUDIO_PPS = 48828 / 80, AUDIO_WIRE_BYTES = 328;
 
 let SIM_IMAGE = null;                          // Uint16Array(19200), 12-bit pixels
 (function loadImage() {
@@ -231,9 +325,10 @@ class SimBoard {
   }
   leds(t) {
     const on = (k) => t - this.hold[k] < HOLD_S;
+    // LEDR9-8 are audio since the audio merge (top.v): 8 playing, 9 audio error
     return (this.linkUp(t) ? 1 : 0) | (on("tx") ? 2 : 0) | (on("rx") ? 4 : 0) | (on("err") ? 8 : 0)
       | (this.linkClk ? 16 : 0) | (on("miss") ? 32 : 0) | (on("late") ? 64 : 0) | (on("ovf") ? 128 : 0)
-      | (((this.sw() >> 2) & 3) << 8);
+      | (this.linkUp(t) ? 256 : 0) | (on("err") ? 512 : 0);
   }
   linkUp(t) { return this.lastGood >= 0 && t - this.lastGood < LINK_DOWN_S + 0.06; }   // + one simulation step
   hexDigits() {                                // HEX5..HEX0 as 7-bit active-low patterns (stats_display.v)
@@ -270,7 +365,7 @@ class SimBoard {
 class SimWorld {
   constructor() {
     this.boards = [new SimBoard(0, false), new SimBoard(1, true)];
-    this.wiring = "ab";                        // ab | both | loop | none
+    this.wiring = "both";                        // ab | both | loop | none
     this.t = performance.now() / 1000;
     this.hmi = this.boards.map((b, i) => new SimHmi(i, b));
     setInterval(() => this.step(), 50);
@@ -293,6 +388,7 @@ class SimWorld {
       if (b.clearing()) b.zero();
       const r = this.target(i);
       if (r && !r.inReset()) r.linkClk = true;
+      if (r && !r.inReset()) r.rxBytes += AUDIO_WIRE_BYTES * AUDIO_PPS * dt;
       b.acc += LINE_RATE * dt;
       const sw = b.sw(), inject = (sw >> 4) & 1, div = [1, 10, 100, 1000][(sw >> 5) & 3];
       const destB = (sw >> 8) & 1 ? b.roleB() : 1 - b.roleB();     // SW8: send to my own MAC
@@ -385,222 +481,487 @@ class SimHmi {
 }
 
 
-const SOURCES = ["Colour bars", "Gradient", "Square", "Image"];
-const HEXSEL  = ["Good lines", "Errors", "Mbps", "Latency"];
-const RATES   = ["1 in 1", "1 in 10", "1 in 100", "1 in 1000"];
-const LED_NAMES = ["Link up", "Sending", "Receiving", "Any error", "Link clock", "Line missing", "Sender late", "RX overflow", "HEX sel 0", "HEX sel 1"];
-// field: [lowest switch, width, label, switch text, options]
-const FIELDS = {
-  source:   [0, 2, "Video source",    "SW1–0", SOURCES],
-  inject:   [4, 1, "Error injection", "SW4",   ["Off", "On"]],
-  rate:     [5, 2, "Injection rate",  "SW6–5", RATES],
-  loopback: [8, 1, "Loopback",        "SW8",   ["Off", "On"]],
-  role:     [9, 1, "Board role",      "SW9",   ["Board A", "Board B"]],
-  test:     [7, 1, "VGA test pattern","SW7",   ["Off", "On"]],
-  hex:      [2, 2, "HEX readout",     "SW3–2", HEXSEL],
-};
-const fmt = (n) => n.toLocaleString("en-US");
-const fmtRate = (r) => r >= 100 ? fmt(Math.round(r)) : r >= 1 ? r.toFixed(1) : r > 0 ? r.toFixed(2) : "0";
-const bits = (v, lo, w) => (v >> lo) & ((1 << w) - 1);
 
-async function control(board, body) {
-  body.board = board;
-  if (SIM) { SIM.control(body); poll(); return; }
-  const r = await fetch("/api/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) { const e = await r.json().catch(() => ({})); alert("Command failed: " + (e.error || r.status)); }
-  poll();
-}
+// ============================================================================
+// The wheel: one board at a time (NEXT BOARD steps through the boards).
+// Data comes from /api/state (hmi_app.py) or from the simulation above, and
+// every control goes through /api/control, the same path as before.
+// ============================================================================
+const NS = "http://www.w3.org/2000/svg";
+const COL = { yellow: "#b68c12", purple: "#56318f", blue: "#18519a", orange: "#b04e1c", red: "#93211c", green: "#1f6b36" };
+const RING = ["yellow", "orange", "red", "purple", "blue", "green"];
+// field: [lowest switch, width]  (same names as hmi_app.py SWITCH_FIELDS)
+const F = { source: [0, 2], hex: [2, 2], inject: [4, 1], rate: [5, 2], test: [7, 1], loopback: [8, 1], role: [9, 1] };
+const SW_FIELD = ["source", "source", "hex", "hex", "inject", "rate", "rate", "test", "loopback", "role"];
+const SOURCES = ["COLOUR BARS", "GRADIENT", "MOVING SQUARE", "IMAGE"];
+const COUNTER_HELP = {
+  sent: "Lines this board sent", good: "Lines received in a good frame", fcs: "Frames with a bad CRC-32 (FCS)",
+  mac_drop: "Frames for another board's MAC", size: "Frames of the wrong size", rx_err: "MII receive errors",
+  ip_err: "Bad IPv4 header", udp_drop: "Wrong UDP port or length", missing: "Lines that never arrived",
+  late: "Send slots the sender missed", overflow: "Receive FIFO overflows" };
+// Scenes: one turn sets a whole switch combination. A scene never touches the
+// board role (SW9) or the HEX readout (SW3-2).
+const SCENES = [
+  { short: "BARS",   name: "COLOUR BARS",   set: { source: 0, test: 0, loopback: 0, inject: 0 }, desc: ["SW1-0 = 00", "NO ERRORS"] },
+  { short: "GRAD",   name: "GRADIENT",      set: { source: 1, test: 0, loopback: 0, inject: 0 }, desc: ["SW1-0 = 01", "NO ERRORS"] },
+  { short: "SQUARE", name: "MOVING SQUARE", set: { source: 2, test: 0, loopback: 0, inject: 0 }, desc: ["SW1-0 = 10", "NO ERRORS"] },
+  { short: "IMAGE",  name: "IMAGE",         set: { source: 3, test: 0, loopback: 0, inject: 0 }, desc: ["SW1-0 = 11", "NO ERRORS"] },
+  { short: "LOOP",   name: "LOOPBACK",      set: { source: 3, test: 0, loopback: 1, inject: 0 }, desc: ["SW8 ON · IMAGE", "SENDS TO ITSELF"] },
+  { short: "VGA TP", name: "VGA TEST",      set: { source: 0, test: 1, loopback: 0, inject: 0 }, desc: ["SW7 ON", "ON THE RX VIEW"] },
+  { short: "ERR 1K", name: "LIGHT ERRORS",  set: { source: 0, test: 0, loopback: 0, inject: 1, rate: 3 }, desc: ["SW4 ON · SW6-5 = 11", "1 IN 1000 BAD"] },
+  { short: "STRESS", name: "STRESS",        set: { source: 0, test: 0, loopback: 0, inject: 1, rate: 1 }, desc: ["SW4 ON · SW6-5 = 01", "1 IN 10 BAD"] },
+];
+const DIALS = {
+  hex:   { x: 425,  title: "BOARD DISPLAY · SW3-2", col: "yellow", img: "knob_disp",  names: ["GOOD", "ERRORS", "MBPS", "LAT µS"],
+           help: "Board display, SW3-2: good lines, errors, Mbps or latency on the HEX digits" },
+  scene: { x: 720,  title: "SCENE", col: "purple", img: "knob_scene", names: SCENES.map(s => s.short),
+           help: "Scene: a preset switch combination" },
+  rate:  { x: 1015, title: "ERROR RATE · SW6-5", col: "red", img: "knob_err", names: ["1:1", "1:10", "1:100", "1:1K"],
+           help: "Error rate, SW6-5: 1 in 1, 10, 100 or 1000 frames corrupted while INJECT ERR is on" },
+};
+
+let VIEW = 0;                 // which board the wheel shows
+let LAST = null;              // last /api/state answer
+const $ = (id) => document.getElementById(id);
+const bits = (v, lo, w) => (v >> lo) & ((1 << w) - 1);
+const fmt = (n) => Math.round(n).toLocaleString("en-US").replace(/,/g, " ");
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function el(tag, attrs, ...kids) {
-  const e = document.createElement(tag);
+  const e = tag.startsWith("svg:") ? document.createElementNS(NS, tag.slice(4)) : document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
-    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
   }
   for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
   return e;
 }
+function ledNode(x, y, c, r) {
+  const n = el("div", { class: "led off" });
+  n.style.cssText = `left:${x - r}px;top:${y - r}px;width:${2 * r}px;height:${2 * r}px;--c:${c};--c88:${c}88;--c44:${c}44`;
+  return n;
+}
+const setLed = (n, on) => { n.classList.toggle("on", !!on); n.classList.toggle("off", !on); };
 
-// ---- One small line chart: one series, one axis, crosshair + tooltip ----
-function lineChart(title, unit, pts, idx, decimals) {
-  const W = 300, H = 90, P = { l: 34, r: 6, t: 6, b: 14 };
-  const wrap = el("div", { class: "chart" }, el("div", { class: "t" }, title));
-  const tip = el("div", { class: "tip" });
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", title);
-  const data = pts.map(p => [p[0], p[idx]]);
-  const t1 = data.length ? data[data.length - 1][0] : 0, t0 = Math.max(t1 - 30, data.length ? data[0][0] : 0);
-  const vis = data.filter(d => d[0] >= t0);
-  let ymax = Math.max(1, ...vis.map(d => d[1]));
-  const mag = Math.pow(10, Math.floor(Math.log10(ymax))); ymax = Math.ceil(ymax / mag * 1.05) * mag || 1;
-  const x = t => P.l + (t1 > t0 ? (t - t0) / (t1 - t0) : 1) * (W - P.l - P.r);
-  const y = v => H - P.b - (v / ymax) * (H - P.t - P.b);
-  const add = (name, a) => { const n = document.createElementNS(ns, name); for (const k in a) n.setAttribute(k, a[k]); svg.append(n); return n; };
-  for (const g of [0, 0.5, 1]) {
-    add("line", { x1: P.l, x2: W - P.r, y1: y(ymax * g), y2: y(ymax * g), stroke: "var(--grid)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" });
-    const tx = add("text", { x: P.l - 4, y: y(ymax * g) + 3, "text-anchor": "end", "font-size": 9, fill: "var(--text-muted)", "font-family": "var(--mono)" });
-    tx.textContent = (ymax * g).toFixed(ymax * g < 10 && g ? 1 : 0);
+let toastTimer = 0;
+function toast(msg) { $("toast").textContent = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 4000); }
+
+async function control(body) {
+  body.board = VIEW;
+  if (SIM) { SIM.control(body); await poll(); return; }
+  try {
+    const r = await fetch("/api/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); toast("COMMAND FAILED: " + (e.error || r.status)); }
+  } catch (e) { toast("LOST THE DASHBOARD SERVER"); }
+  await poll();
+}
+const cur = () => (LAST && LAST.boards[VIEW]) || null;
+const swUsed = () => { const b = cur(); return b && b.state ? b.state.sw_used : 0; };
+const fieldVal = (f) => bits(swUsed(), ...F[f]);
+const setField = (f, v) => control({ action: "set", field: f, value: v });
+async function setScene(i) {
+  const s = SCENES[(i + SCENES.length) % SCENES.length];
+  for (const [f, v] of Object.entries(s.set)) if (fieldVal(f) !== v) await setField(f, v);
+}
+function sceneNow() {
+  const sw = swUsed();
+  return SCENES.findIndex(s => Object.entries(s.set).every(([f, v]) => bits(sw, ...F[f]) === v));
+}
+
+// ---------------------------------------------------------------- build once
+const BTN = {};
+function build() {
+  const w = $("wheel");
+  // shift lights: 4 white, 6 red, 5 blue
+  const cols = [..."wwwwrrrrrrbbbbb"].map(c => ({ w: "#f2f2ef", r: "#ff3b2f", b: "#4a74ff" }[c]));
+  BTN.shift = cols.map((c, i) => { const n = ledNode(510 + i * 30, 52, c, 7); w.append(n); return n; });
+  // side lights: VIDEO = LEDR0-2 (link up, sending, receiving), AUDIO = LEDR8-9 (playing, error)
+  BTN.vled = [0, 1, 2].map(i => { const n = ledNode(378, 140 + i * 28, "#f2f2ef", 5); n.title = ["Link up (LEDR0)", "Sending (LEDR1)", "Receiving (LEDR2)"][i]; w.append(n); return n; });
+  BTN.aled = [0, 1].map(i => { const n = ledNode(1062, 140 + i * 28, i ? "#ff3b2f" : "#f2f2ef", 5); n.title = ["Audio playing (LEDR8)", "Audio error (LEDR9)"][i]; w.append(n); return n; });
+
+  const defs = [
+    ["test", 100, 446, "TEST BARS", "SW7", "btn_test", () => setField("test", 1 - fieldVal("test")), "Test bars: VGA test pattern on the received view (SW7)"],
+    ["full", 215, 446, "FULL SCREEN", "THIS PC", "btn_full", toggleFull, "Full screen on this PC"],
+    ["loop", 330, 446, "LOOPBACK", "SW8", "btn_loop", () => setField("loopback", 1 - fieldVal("loopback")), "Loopback: the board sends to itself (SW8)"],
+    ["inj", 157, 560, "INJECT ERR", "SW4", "btn_inj", () => setField("inject", 1 - fieldVal("inject")), "Inject errors on or off (SW4)"],
+    ["rst", 273, 560, "RESET", "KEY0", "btn_rst", () => { if (confirm(`Reset ${roleName()}? The link restarts.`)) control({ action: "reset" }); }, "Reset the design (KEY0)"],
+    ["pc", 1110, 446, "PC CONTROL", "HAND BACK", "btn_pc", () => control({ action: "release", field: "all" }), "PC control: give every switch back to the board"],
+    ["ab", 1225, 446, "BOARD ROLE", "SW9", "btn_ab", () => setField("role", 1 - fieldVal("role")), "Board role A or B (SW9)"],
+    ["clr", 1340, 446, "CLEAR", "KEY1", "btn_clr", () => control({ action: "clear" }), "Clear the counters (KEY1)"],
+    ["help", 1167, 560, "HELP", "ALL CONTROLS", "btn_help", openHelp, "Help: every control, light and counter"],
+    ["link", 1283, 560, "NEXT BOARD", "1 OF 1", "btn_link", () => { if (LAST && LAST.boards.length > 1) { VIEW = (VIEW + 1) % LAST.boards.length; render(); } }, "Next board: show the next connected board"],
+  ];
+  for (const [id, x, y, name, sub, img, fn, tip] of defs) {
+    const b = el("button", { class: "hw", id: "b-" + id, title: tip, "aria-label": tip, onclick: fn },
+      el("img", { src: `img/${img}.png`, alt: "" }), el("span", { class: "bl" }), el("span", { class: "nm" }, name), el("span", { class: "sb" }, sub));
+    b.style.left = (x - 70) + "px"; b.style.top = (y - 54) + "px";
+    $("buttons").append(b); BTN[id] = b;
   }
-  const lab = add("text", { x: W - P.r, y: H - 2, "text-anchor": "end", "font-size": 9, fill: "var(--text-muted)" });
-  lab.textContent = "last 30 s";
-  if (vis.length > 1) {
-    add("polyline", { points: vis.map(d => `${x(d[0]).toFixed(1)},${y(d[1]).toFixed(1)}`).join(" "), fill: "none",
-      stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" });
+  for (const [id, x, d, tip] of [["scm", 572, -1, "Previous scene"], ["scp", 868, 1, "Next scene"]]) {
+    const b = el("button", { class: "hw small", id: "b-" + id, title: tip, "aria-label": tip, onclick: () => { const n = sceneNow(); setScene(n < 0 ? 0 : n + d); } },
+      el("img", { src: `img/btn_${id}.png`, alt: "" }));
+    b.style.left = (x - 34) + "px"; b.style.top = (812 - 34) + "px";
+    $("buttons").append(b); BTN[id] = b;
   }
-  const cross = add("line", { y1: P.t, y2: H - P.b, stroke: "var(--text-muted)", "stroke-width": 1, "vector-effect": "non-scaling-stroke", visibility: "hidden" });
-  svg.addEventListener("mousemove", ev => {
-    if (!vis.length) return;
-    const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) / r.width * W;
-    let best = vis[0]; for (const d of vis) if (Math.abs(x(d[0]) - mx) < Math.abs(x(best[0]) - mx)) best = d;
-    cross.setAttribute("x1", x(best[0])); cross.setAttribute("x2", x(best[0])); cross.setAttribute("visibility", "visible");
-    tip.textContent = `${best[1].toFixed(decimals)} ${unit} · ${(best[0] - t1).toFixed(1)} s`;
-    tip.style.display = "block";
-    tip.style.left = Math.min(ev.clientX - r.left + 8, r.width - 120) + "px"; tip.style.top = "18px";
+  for (const [key, D] of Object.entries(DIALS)) buildDial(key, D);
+  for (let n = 9; n >= 0; n--) {
+    const s = el("button", { class: "sw", "aria-label": `SW${n}`, onclick: () => flipSwitch(n) }, el("span", { class: "bd" }, el("span", { class: "kn" })), String(n));
+    $("sws").append(s); BTN["sw" + n] = s;
+  }
+  document.addEventListener("fullscreenchange", () => BTN.full.setAttribute("aria-pressed", String(!!document.fullscreenElement)));
+}
+
+function buildDial(key, D) {
+  const n = D.names.length, a0 = -140, a1 = 140, span = (a1 - a0) / (n - 1);
+  const box = el("div", { class: "dial" }); box.style.left = (D.x - 180) + "px"; box.style.top = (742 - 180) + "px";
+  const svg = el("svg:svg", { viewBox: "-180 -180 360 360", width: 360, height: 360 });
+  const p = (r, t) => [r * Math.sin(t), -r * Math.cos(t)];
+  D.seg = []; D.chip = [];
+  D.names.forEach((nm, i) => {
+    const a = a0 + span * i, s = (a - span * .44) * Math.PI / 180, e = (a + span * .44) * Math.PI / 180, ro = 84, ri = 70;
+    const [x1, y1] = p(ro, s), [x2, y2] = p(ro, e), [x3, y3] = p(ri, e), [x4, y4] = p(ri, s);
+    const col = COL[RING[i % RING.length]];
+    const g = el("svg:g", { class: "pos", onclick: () => setDial(key, i) }, el("svg:title", {}, `${i + 1}: ${nm}`));
+    const seg = el("svg:path", { d: `M${x1},${y1} A${ro},${ro} 0 0 1 ${x2},${y2} L${x3},${y3} A${ri},${ri} 0 0 0 ${x4},${y4} Z`, fill: col, opacity: .5 });
+    const [tx, ty] = p(77, a * Math.PI / 180);
+    const num = el("svg:text", { x: tx, y: ty + 3.5, "text-anchor": "middle", "font-family": "Michroma", "font-size": 10, fill: "#f4f2ec" }, String(i + 1));
+    const [lx, ly] = p(108, a * Math.PI / 180), w = nm.length * 8.3 + 14;
+    const chip = el("svg:rect", { x: lx - w / 2, y: ly - 9, width: w, height: 17, rx: 2, fill: "rgba(22,22,24,.92)", stroke: "rgba(255,255,255,.06)" });
+    const lab = el("svg:text", { x: lx, y: ly + 3.5, "text-anchor": "middle", "font-family": "Michroma", "font-size": 9, fill: "#f4f2ec", "letter-spacing": ".5" }, nm);
+    g.append(seg, num, chip, lab); svg.append(g);
+    D.seg.push(seg); D.chip.push([chip, col]);
   });
-  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
-  wrap.append(svg, tip);
-  return wrap;
+  D.knob = el("img", { src: `img/${D.img}_0.png`, alt: "" });
+  D.knobBox = el("div", { class: "knob", role: "slider", tabindex: "0", "aria-label": D.help, "aria-valuemin": "1", "aria-valuemax": String(n),
+    onclick: () => setDial(key, (Math.max(D.sel, -1) + 1) % n),
+    onkeydown: (ev) => {
+      const k = ev.key; let v = null;
+      if (k === "ArrowRight" || k === "ArrowUp") v = Math.min(n - 1, D.sel + 1);
+      else if (k === "ArrowLeft" || k === "ArrowDown") v = Math.max(0, D.sel - 1);
+      else if (k === "Home") v = 0; else if (k === "End") v = n - 1;
+      if (v !== null) { ev.preventDefault(); if (v !== D.sel) setDial(key, v); }
+    } }, D.knob);
+  D.titleText = D.title;
+  D.title = el("div", { class: "dt" }, el("i", { style: `background:${COL[D.col]}` }), el("span", {}, D.titleText));
+  box.append(svg, D.knobBox, D.title);
+  $("dials").append(box);
+  D.sel = -1;
+}
+function setDial(key, i) { if (key === "scene") setScene(i); else setField(key, i); }
+function showDial(D, sel, pc) {
+  D.sel = sel;
+  D.seg.forEach((s, i) => s.setAttribute("opacity", i === sel ? 1 : .5));
+  D.chip.forEach(([c, col], i) => c.setAttribute("fill", i === sel ? col : "rgba(22,22,24,.92)"));
+  const src = `img/${D.img}_${Math.max(0, sel)}.png`;
+  if (!D.knob.getAttribute("src").endsWith(src)) D.knob.setAttribute("src", src);
+  D.knob.style.opacity = sel < 0 ? .7 : 1;
+  D.knobBox.setAttribute("aria-valuenow", String(Math.max(0, sel) + 1));
+  D.knobBox.setAttribute("aria-valuetext", sel < 0 ? "custom" : D.names[sel]);
+  D.title.lastChild.innerHTML = esc(D.titleText) + (pc ? ' <span class="pc">· PC</span>' : "");
+}
+function flipSwitch(n) {
+  const f = SW_FIELD[n], [lo, w] = F[f];
+  setField(f, bits(swUsed() ^ (1 << n), lo, w));
+}
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => toast("FULL SCREEN IS NOT ALLOWED HERE"));
+}
+const roleName = () => (bits(swUsed(), 9, 1) ? "BOARD B" : "BOARD A");
+
+// ---------------------------------------------------------------- render
+function setV(id, text, unit, cls) {
+  const n = $(id);
+  n.className = "v" + (cls ? " " + cls : "");
+  n.replaceChildren(document.createTextNode(text), ...(unit ? [el("span", { class: "u" }, unit)] : []));
+}
+const countV = (id, v) => setV(id, fmt(v), "", v ? "bad" : "ok");
+
+function render() {
+  if (!LAST) return;
+  if (VIEW >= LAST.boards.length) VIEW = 0;
+  const b = cur(), s = b && b.state, live = !!(b && b.connected && s);
+  const nb = LAST.boards.length;
+  BTN.link.querySelector(".sb").textContent = `${nb ? VIEW + 1 : 0} OF ${nb}`;
+  BTN.link.disabled = nb < 2;
+  // status pill
+  let ptxt, pcol;
+  if (!b) { ptxt = "NO BOARDS"; pcol = "var(--bad)"; }
+  else if (!b.connected) { ptxt = "NOT CONNECTED"; pcol = "var(--bad)"; }
+  else if (b.stale > 2) { ptxt = "HELD IN RESET"; pcol = "var(--warn)"; }
+  else if (s.link_up) { ptxt = "LINK UP"; pcol = "var(--ok)"; }
+  else { ptxt = "NO LINK"; pcol = "var(--bad)"; }
+  const pill = $("pill");
+  pill.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${pcol};box-shadow:0 0 8px ${pcol};margin-right:8px"></span>${ptxt}`;
+  pill.style.color = pcol;
+  $("cable").textContent = b ? (b.error || b.cable || "JTAG BRIDGE").toUpperCase() : "";
+  $("cable").title = b ? (b.error || b.instance || "") : "";
+  const sw = s ? s.sw_used : 0, mask = b ? b.sw_mask : 0, loop = bits(sw, 8, 1);
+  $("sub").textContent = s ? `${roleName()} · ${loop ? "LOOPBACK, SENDS TO ITSELF" : "SENDS TO BOARD " + (bits(sw, 9, 1) ? "A" : "B")} · 100 MBPS ETHERNET`
+                           : (b ? `BOARD ${b.id + 1}` : "NO BOARD");
+  // link load on the shift lights: Mbps received on a 100 Mbps link = % load
+  const load = s ? s.tput_x10 / 10 : 0;
+  const lit = live ? Math.min(15, Math.ceil(load / 100 * 15 - 1e-9)) : 0;
+  BTN.shift.forEach((n, i) => setLed(n, i < lit));
+  $("shift").setAttribute("aria-valuenow", load.toFixed(1));
+  $("loadcap").textContent = live ? `LINK LOAD ${load.toFixed(1)} %` : "LINK LOAD — %";
+  const leds = s ? s.leds : 0;
+  BTN.vled.forEach((n, i) => setLed(n, live && bits(leds, i, 1)));
+  BTN.aled.forEach((n, i) => setLed(n, live && bits(leds, 8 + i, 1)));
+  // pods
+  const r = (b && b.rates) || {}, c = s ? s.counters : null;
+  if (live) {
+    setV("p-fps", ((r.good || 0) / 120).toFixed(1), "FPS");
+    setV("p-lines", fmt(r.good || 0), "/S");
+    setV("p-lat", s.lat_avg_us ? fmt(s.lat_avg_us) : "—", "µS");
+    $("p-lat").title = `min ${s.lat_min_us} µs · max ${s.lat_max_us} µs`;
+    countV("p-miss", c.missing); countV("p-err", s.errors_total);
+    setV("p-tput", load.toFixed(1), "MBPS");
+    setV("p-aud", bits(leds, 8, 1) ? "PLAYING" : "SILENT", "", bits(leds, 8, 1) ? "ok" : "na");
+    setV("p-audf", bits(leds, 9, 1) ? "YES" : "NONE", "", bits(leds, 9, 1) ? "bad" : "ok");
+    countV("p-late", c.late); countV("p-ovf", c.overflow);
+  } else {
+    for (const [id, u] of [["p-fps", "FPS"], ["p-lines", "/S"], ["p-lat", "µS"], ["p-tput", "MBPS"]]) setV(id, "—", u, "na");
+    for (const id of ["p-miss", "p-err", "p-aud", "p-audf", "p-late", "p-ovf"]) setV(id, "—", "", "na");
+  }
+  // buttons: LED on = switch on; the sub line says who is in charge (board or PC)
+  const who = (f) => bits(mask, ...F[f]) ? '<span class="pc">PC</span>' : "BOARD";
+  const tog = (id, f, swtxt) => {
+    const on = !!bits(sw, ...F[f]);
+    BTN[id].setAttribute("aria-pressed", String(live && on));
+    BTN[id].querySelector(".sb").innerHTML = `${swtxt} · ${on ? "ON" : "OFF"} · ${who(f)}`;
+  };
+  tog("test", "test", "SW7"); tog("loop", "loopback", "SW8"); tog("inj", "inject", "SW4");
+  BTN.ab.querySelector(".sb").innerHTML = `SW9 · ${bits(sw, 9, 1) ? "B" : "A"} · ${who("role")}`;
+  BTN.ab.classList.toggle("lit", live);
+  BTN.pc.classList.toggle("lit", !!mask);
+  BTN.pc.querySelector(".sb").textContent = mask ? "HAND BACK" : "BOARD IN CHARGE";
+  for (const id of ["test", "loop", "inj", "rst", "ab", "clr", "scm", "scp"]) BTN[id].disabled = !live;
+  BTN.pc.disabled = !live || !mask;
+  // dials
+  showDial(DIALS.hex, bits(sw, 2, 2), !!bits(mask, 2, 2));
+  showDial(DIALS.rate, bits(sw, 5, 2), !!bits(mask, 5, 2));
+  const sc = s ? sceneNow() : -1;
+  showDial(DIALS.scene, sc, false);
+  for (const D of Object.values(DIALS)) { D.knobBox.setAttribute("aria-disabled", String(!live)); D.knobBox.style.pointerEvents = live ? "" : "none"; D.seg.forEach(g => { g.parentNode.style.pointerEvents = live ? "" : "none"; }); }
+  // scene card
+  $("sc-n").textContent = sc >= 0 ? `SCENE ${sc + 1}` : "SCENE";
+  $("sc-name").textContent = sc >= 0 ? SCENES[sc].name : (s ? "CUSTOM" : "—");
+  const lines = sc >= 0 ? SCENES[sc].desc.slice() : s ? [SOURCES[bits(sw, 0, 2)], `INJ ${bits(sw, 4, 1) ? "ON" : "OFF"} · LOOP ${loop ? "ON" : "OFF"}`] : [];
+  lines.push(SIM ? "SIMULATED SCREEN" : "PC PREVIEW SCREEN");
+  $("sc-desc").innerHTML = lines.map(esc).join("<br>");
+  // switch mirror
+  for (let n = 0; n < 10; n++) {
+    const node = BTN["sw" + n], up = !!bits(sw, n, 1), pc = !!bits(mask, n, 1);
+    node.classList.toggle("up", up); node.classList.toggle("pcset", pc);
+    node.disabled = !live;
+    node.setAttribute("aria-label", `SW${n} ${up ? "up" : "down"}${pc ? ", set by the PC" : ""}`);
+    node.title = `SW${n} ${up ? "up" : "down"}${pc ? ", set by the PC" : ", from the board"}. Click to flip it from the PC.`;
+  }
+  $("keys").innerHTML = s ? `KEY1 ${bits(s.keys, 1, 1) ? "○" : "●"} &nbsp;KEY0 ${bits(s.keys, 0, 1) ? "○" : "●"}<br>${mask ? '<span style="color:var(--pc)">BLUE = SET BY PC</span>' : "LIVE FROM BOARD"}` : "—";
+  if ($("help").open) fillCounters();
+  if (SIM) renderBench();
 }
 
-function stat(label, on, na) {
-  return el("span", { class: "st " + (na ? "na" : on ? "on" : "off") }, el("span", { class: "ic" }, na ? "–" : on ? "✓" : "✕"), label);
+// ---------------------------------------------------------------- the screen
+// Simulation: the modelled VGA output of the board on the wheel.
+// Live: the board's own video cannot come over the USB-Blaster, so the PC
+// redraws what the board's VGA shows from the switches and frame numbers
+// it reads (see drawScreen).
+function livePixel(src, frame, x, y) {
+  switch (src) {
+    case 0: return BARS[x >> 4];
+    case 1: return ((x >> 4) << 8) | (((y >> 3) & 15) << 4) | ((frame >> 2) & 15);
+    case 2: { const sx = 144 - Math.abs((frame * 2) % 288 - 144), sy = 104 - Math.abs(frame % 208 - 104);
+              return (x >= sx && x < sx + 16 && y >= sy && y < sy + 16) ? 0xF80 : 0x112; }
+    default: return SIM_IMAGE ? SIM_IMAGE[y * 160 + x] : 0x888;
+  }
+}
+function paint(cv, pic) {
+  const g = cv.getContext("2d"), img = g.createImageData(160, 120), d = img.data;
+  for (let k = 0; k < 19200; k++) { const v = pic[k]; d[4 * k] = (v >> 8) * 17; d[4 * k + 1] = ((v >> 4) & 15) * 17; d[4 * k + 2] = (v & 15) * 17; d[4 * k + 3] = 255; }
+  g.putImageData(img, 0, 0);
+}
+function drawScreen() {
+  let pic;
+  if (SIM) pic = SIM.picture(VIEW);
+  else {
+    const b = cur(), s = b && b.connected && b.state;
+    pic = new Uint16Array(19200);
+    if (s && b.stale <= 2) {
+      // Same choice as the board's VGA: preview of its own video, or (SW9 or
+      // SW8 up) the received view: SW7 test pattern, dark blue without a link,
+      // else the sender's video, drawn from the other board's switches when
+      // that board is connected too.
+      const sw = s.sw_used, rx = bits(sw, 8, 1) || bits(sw, 9, 1);
+      let fill = null, src = bits(sw, 0, 2), frame = s.frame_id;
+      if (rx && bits(sw, 7, 1)) fill = (x, y) => ((((x * 4) >> 4) & 15) << 8) | ((((y * 4) >> 4) & 15) << 4);
+      else if (rx && !s.link_up) fill = () => 0x004;
+      else if (rx && !bits(sw, 8, 1)) {
+        const peer = LAST.boards.find(o => o !== b && o.connected && o.state && bits(o.state.sw_used, 9, 1) !== bits(sw, 9, 1));
+        if (peer) { src = bits(peer.state.sw_used, 0, 2); frame = peer.state.frame_id; } else fill = () => 0x222;
+      }
+      for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) pic[y * 160 + x] = fill ? fill(x, y) : livePixel(src, frame, x, y);
+    }
+  }
+  paint($("vga"), pic);
+  if (SIM) drawBench();
+  requestAnimationFrame(drawScreen);
 }
 
-function controlRow(b, key) {
-  const [lo, w, label, swtxt, opts] = FIELDS[key];
-  const s = b.state, used = bits(s.sw_used, lo, w), phys = bits(s.sw_phys, lo, w);
-  const pc = bits(b.sw_mask, lo, w) !== 0;
-  const seg = el("div", { class: "seg" }, opts.map((o, i) =>
-    el("button", { class: i === used ? "sel" : "", title: `${swtxt} = ${i.toString(2).padStart(w, "0")}`,
-                   onclick: () => control(b.id, { action: "set", field: key, value: i }) }, o)));
-  const src = pc
-    ? el("span", { class: "src pc" }, "set by PC", el("a", { onclick: () => control(b.id, { action: "release", field: key }) }, `back to ${swtxt} (${opts[phys]})`))
-    : el("span", { class: "src hw" }, `board ${swtxt}`);
-  return [el("div", { class: "name" }, label, el("small", {}, swtxt)), seg, src];
+// ---------------------------------------------------------------- help
+function openHelp() {
+  const rows = [
+    ["TEST BARS", "SW7", "VGA test pattern. It shows on the received view (Board B, or loopback)."],
+    ["FULL SCREEN", "this PC", "Fills the screen with the wheel. Press again or Esc to leave."],
+    ["LOOPBACK", "SW8", "The board sends to its own address. Needs the jumper from GPIO 0-5 to 20-25."],
+    ["INJECT ERR", "SW4", "Corrupts frames at the ERROR RATE. They count as FRAME ERRORS on the receiver."],
+    ["RESET", "KEY0", "Restarts the design. Asks first."],
+    ["PC CONTROL", "-", "A switch set from this page overrides the board switch (shown in blue). This hands every switch back."],
+    ["BOARD ROLE", "SW9", "Board A or Board B. Each board sends to the other one's address."],
+    ["CLEAR", "KEY1", "Clears every counter."],
+    ["NEXT BOARD", "-", "Shows the next board when two are connected."],
+    ["BOARD DISPLAY", "SW3-2", "What the board's HEX digits show: good lines, errors, Mbps or latency."],
+    ["SCENE, SC- / SC+", "several", "One turn sets a whole switch combination (below). It never changes SW9 or SW3-2."],
+    ["ERROR RATE", "SW6-5", "1 in 1, 10, 100 or 1000 frames corrupted while INJECT ERR is on."],
+    ["SWITCHES panel", "SW9-0", "Live switch positions. Click one to flip it from the PC."],
+    ["Keyboard", "-", "Tab moves between controls. Space or Enter presses a button. Arrow keys turn a focused dial."],
+  ];
+  const leds = [["Shift lights", "Link load, 0-100 % of the 100 Mbps link (one light is about 6.7 %)"],
+    ["VIDEO lights", "LEDR0 link up, LEDR1 sending, LEDR2 receiving"],
+    ["AUDIO lights", "LEDR8 audio playing (white), LEDR9 audio error (red)"],
+    ["Screen", SIM ? "The simulated board's VGA output" : "Drawn by this PC with the same rules as the board's VGA output (preview, test pattern, no link, or the other board's video), from the switches and frame numbers it reads. The video itself does not come over the USB cable."]];
+  $("help-body").innerHTML =
+    `<h3>CONTROLS</h3><table><tr><th>CONTROL</th><th>BOARD</th><th>WHAT IT DOES</th></tr>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</table>` +
+    `<h3>SCENES</h3><table>${SCENES.map((s, i) => `<tr><td>${i + 1} · ${esc(s.name)}</td><td>${esc(s.desc.join(" · "))}</td></tr>`).join("")}</table>` +
+    `<h3>LIGHTS AND SCREEN</h3><table>${leds.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join("")}</table>` +
+    `<h3>ALL COUNTERS (SINCE LAST CLEAR)</h3><div id="help-counters"></div>`;
+  fillCounters();
+  $("help").showModal();
 }
-
-function boardCard(b) {
-  const s = b.state;
-  const role = s ? (bits(s.sw_used, 9, 1) ? "Board B" : "Board A") : `Board ${b.id + 1}`;
-  let pill;
-  if (!b.connected) pill = el("span", { class: "pill bad" }, "✕ Not connected");
-  else if (b.stale > 2) pill = el("span", { class: "pill warn" }, "! Held in reset");
-  else if (s.link_up) pill = el("span", { class: "pill ok" }, "✓ Link up");
-  else pill = el("span", { class: "pill bad" }, "✕ No link");
-  const card = el("section", { class: "board" },
-    el("div", { class: "bhead" }, el("h2", {}, role), el("span", { class: "cable", title: b.instance }, b.cable), pill));
-  if (b.error) card.append(el("div", { class: "errbar" }, b.error));
-  if (SIM) card.append(simFace(b.id));
-  if (!s) { card.append(el("div", { class: "sec hint" }, "Waiting for the first snapshot from the board…")); return card; }
-
-  const c = s.counters, r = b.rates;
-  const loop = bits(s.sw_used, 8, 1);
-  // Status
-  card.append(el("div", { class: "sec" }, el("h3", {}, "Status"),
-    el("div", { class: "status" },
-      stat("Link up", s.link_up), stat("Link clock present", s.link_clk_ok), stat("PLL locked", s.pll_locked),
-      el("span", { class: "st" }, `Frame buffer: ${s.sdram_mode ? "SDRAM" : "on-chip M9K"}`),
-      el("span", { class: "st" }, `Mode: ${loop ? "loopback (sends to itself)" : "sends to the other board"}`),
-      el("span", { class: "st" }, `Frame #${fmt(s.frame_id)}`)),
-    el("div", { class: "leds", title: "LEDR9–0 as on the board" },
-      [...Array(10).keys()].reverse().map(i => el("span", { class: "led" + (bits(s.leds, i, 1) ? " on" : ""), title: LED_NAMES[i] }, el("i"), i)))));
-
-  // KPIs
-  const fps = (r.good || 0) / 120;
-  const errRate = b.error_keys.reduce((a, k) => a + (r[k] || 0), 0);
-  card.append(el("div", { class: "sec" }, el("h3", {}, "Link performance"),
-    el("div", { class: "kpis" },
-      el("div", { class: "kpi" }, el("div", { class: "l" }, "Throughput"), el("div", { class: "v" }, (s.tput_x10 / 10).toFixed(1), el("small", {}, "Mbps")), el("div", { class: "s" }, "of the 100 Mbps link")),
-      el("div", { class: "kpi" }, el("div", { class: "l" }, "Latency (avg)"), el("div", { class: "v" }, fmt(s.lat_avg_us), el("small", {}, "µs")), el("div", { class: "s" }, `min ${fmt(s.lat_min_us)} · max ${fmt(s.lat_max_us)} µs`)),
-      el("div", { class: "kpi" }, el("div", { class: "l" }, "Video received"), el("div", { class: "v" }, fps.toFixed(1), el("small", {}, "fps")), el("div", { class: "s" }, `${fmtRate(r.good || 0)} good lines/s`)),
-      el("div", { class: "kpi" }, el("div", { class: "l" }, "Errors"), el("div", { class: "v" }, fmt(s.errors_total)), el("div", { class: "s" }, `${fmtRate(errRate)} /s now`))),
-    el("div", { class: "charts", style: "margin-top:12px" },
-      lineChart("Throughput (Mbps)", "Mbps", b.history, 1, 1),
-      lineChart("Good lines received per second", "lines/s", b.history, 2, 0),
-      lineChart("Errors per second", "errors/s", b.history, 3, 1))));
-
-  // Counters
-  const rows = b.counter_labels.map(([k, label], i) =>
-    el("tr", { class: (b.error_keys.includes(k) || ["missing", "late", "overflow"].includes(k)) && c[k] ? "hot" : (i === 2 ? "sep" : "") },
-      el("td", {}, label), el("td", {}, fmt(c[k])), el("td", {}, fmtRate(r[k] || 0))));
-  card.append(el("div", { class: "sec" }, el("h3", {}, "Counters (since last clear)"),
-    el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Counter"), el("th", {}, "Total"), el("th", {}, "Per second"))), el("tbody", {}, rows))));
-
-  // Controls
-  const ctr = el("div", { class: "ctrls" });
-  for (const k of ["source", "inject", "rate", "loopback", "role", "test", "hex"]) ctr.append(...controlRow(b, k));
-  card.append(el("div", { class: "sec" }, el("h3", {}, "Controls"), ctr,
-    el("div", { class: "actions", style: "margin-top:12px" },
-      el("button", { class: "btn", onclick: () => control(b.id, { action: "clear" }) }, "Clear counters (KEY1)"),
-      el("button", { class: "btn", onclick: () => control(b.id, { action: "release", field: "all" }) }, "Give all switches back to the board"),
-      el("button", { class: "btn danger", onclick: () => { if (confirm(`Reset ${role}? The video link restarts.`)) control(b.id, { action: "reset" }); } }, "Reset design (KEY0)")),
-    el("div", { class: "hint" }, `A control set here overrides that board switch until you give it back. Board keys: KEY1 ${bits(s.keys, 1, 1) ? "up" : "pressed"}, KEY0 ${bits(s.keys, 0, 1) ? "up" : "pressed"}.`)));
-  return card;
+function fillCounters() {
+  const box = $("help-counters"), b = cur();
+  if (!box) return;
+  if (!b || !b.state) { box.textContent = "No data from this board yet."; return; }
+  const c = b.state.counters, r = b.rates || {}, hot = new Set([...(b.error_keys || []), "missing", "late", "overflow"]);
+  box.innerHTML = `<table><tr><th>COUNTER</th><th class="n">TOTAL</th><th class="n">PER SECOND</th></tr>` +
+    b.counter_labels.map(([k, label]) => `<tr class="${hot.has(k) && c[k] ? "hot" : ""}" title="${esc(COUNTER_HELP[k] || "")}"><td>${esc(label)}</td><td class="n">${fmt(c[k])}</td><td class="n">${(r[k] || 0).toFixed(1)}</td></tr>`).join("") +
+    `<tr><td>Throughput · latency avg / min / max</td><td class="n">${(b.state.tput_x10 / 10).toFixed(1)} Mbps</td><td class="n">${b.state.lat_avg_us} / ${b.state.lat_min_us} / ${b.state.lat_max_us} µs</td></tr></table>`;
 }
+$("help-close").addEventListener("click", () => $("help").close());
 
+// ---------------------------------------------------------------- fit to window
+function fit() {
+  const box = $("stagebox"), w = $("wheel"), sim = !!SIM;
+  const availH = sim ? Math.max(420, window.innerHeight - $("simbar").offsetHeight - 16) : box.clientHeight;
+  const k = Math.max(0.2, Math.min((box.clientWidth - 16) / 1440, (availH - 16) / 900));
+  if (sim) box.style.height = (900 * k + 16) + "px";
+  w.style.left = (box.clientWidth / 2) + "px";
+  w.style.top = ((sim ? 900 * k + 16 : box.clientHeight) / 2) + "px";
+  w.style.transform = `translate(-50%, -50%) scale(${k})`;
+  w.style.transformOrigin = "50% 50%";
+}
+window.addEventListener("resize", fit);
+
+// ---------------------------------------------------------------- poll
 let busy = false;
 async function poll() {
   if (busy) return; busy = true;
   try {
-    const j = SIM ? SIM.state() : await (await fetch("/api/state", { cache: "no-store" })).json();
-    const main = document.getElementById("boards");
-    // keep the page still while a tooltip is open
-    if (!document.querySelector(".tip[style*='block']")) {
-      main.replaceChildren(...(j.boards.length ? j.boards.map(boardCard) : [el("div", { class: "empty" }, "No boards.")]));
-    }
-    document.getElementById("clock").textContent = new Date(j.time * 1000).toLocaleTimeString();
+    LAST = SIM ? SIM.state() : await (await fetch("/api/state", { cache: "no-store" })).json();
+    render();
   } catch (e) {
-    document.getElementById("boards").replaceChildren(el("div", { class: "empty" }, "Lost the dashboard server (is hmi_app.py still running?)"));
+    LAST = { boards: [], time: Date.now() / 1000 }; render();
+    $("cable").textContent = "LOST THE DASHBOARD SERVER (IS HMI_APP.PY RUNNING?)";
   } finally { busy = false; }
 }
-// ---- Simulation mode: the board face and the VGA monitor ----
-const CANVAS = [];
-function simFace(i) {
-  const b = SIM.boards[i], sw = b.sw(), mask = (b.src >> 10) & 0x3FF;
-  if (!CANVAS[i]) { const c = document.createElement("canvas"); c.width = 160; c.height = 120; CANVAS[i] = c; }
-  const rxView = (sw >> 8) & 1 || (sw >> 9) & 1;
-  const what = b.inReset() ? "held in reset" : !rxView ? "preview of the video it sends (SW9 and SW8 down)"
-    : (sw >> 7) & 1 ? "test pattern (SW7)" : b.linkUp(SIM.t) ? "received video" : "no link: dark blue";
-  const ns = "http://www.w3.org/2000/svg";
-  const digit = (seg, dot) => {   // segments a..g = bits 0..6, active low
-    const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 22 36");
-    const P = ["4,2 18,2 16,5 6,5", "18,3 18,17 16,16 16,6", "18,19 18,33 16,30 16,20", "4,34 18,34 16,31 6,31",
-               "4,19 4,33 6,30 6,20", "4,3 4,17 6,16 6,6", "5,18 6,16.5 16,16.5 17,18 16,19.5 6,19.5"];
-    P.forEach((pts, k) => { const p = document.createElementNS(ns, "polygon"); p.setAttribute("points", pts);
-      p.setAttribute("fill", (seg >> k) & 1 ? "#2a0d0d" : "#ff3b30"); svg.append(p); });
-    const c = document.createElementNS(ns, "circle"); c.setAttribute("cx", 20.5); c.setAttribute("cy", 34); c.setAttribute("r", 1.4);
-    c.setAttribute("fill", dot ? "#ff3b30" : "#2a0d0d"); svg.append(c); return svg;
+
+// ============================================================================
+// Simulation only: the bench under the wheel. Both modelled boards side by
+// side, with their VGA monitors, HEX digits, LEDs, switches and keys, and the
+// cable between them showing which way the packets go. Flipping a switch
+// here is a hand on the board; the wheel above talks to the board through the
+// PC path (and can override these switches).
+// ============================================================================
+const LED_NAMES = ["Link up", "Sending", "Receiving", "Any error", "Link clock", "Line missing", "Sender late", "RX overflow", "Audio playing", "Audio error"];
+const BENCH = [];
+function buildBench() {
+  const bench = $("bench");
+  const mk = (i) => {
+    const B = {};
+    B.cv = el("canvas", { width: 160, height: 120, class: "mon", role: "img", "aria-label": `Board ${i ? "2" : "1"} VGA monitor` });
+    B.cap = el("div", { class: "cap" });
+    B.hex = el("div", { class: "hex7", "aria-label": "HEX displays" });
+    B.leds = el("div", { class: "ledr" }, [...Array(10).keys()].reverse().map(k => el("span", { class: "lr", title: `LEDR${k}: ${LED_NAMES[k]}` }, el("i"), k)));
+    B.sws = el("div", { class: "physw" }, [...Array(10).keys()].reverse().map(n => el("button", { class: "psw", title: `SW${n} on the board`,
+      onclick: () => { SIM.boards[i].phys ^= 1 << n; poll(); } }, el("span", { class: "pc" }, "PC"), el("span", { class: "bd" }, el("span", { class: "kn" })), `SW${n}`)));
+    const key = (n) => el("button", { class: "pkey", title: n ? "KEY1: clear the counters (hold)" : "KEY0: reset (hold)",
+      onpointerdown: (e) => { e.preventDefault(); SIM.boards[i].keys &= ~(1 << n); poll(); } }, `KEY${n}`);
+    B.title = el("div", { class: "bt" });
+    B.show = el("button", { class: "showbtn", onclick: () => { VIEW = i; render(); } }, "SHOW ON WHEEL");
+    B.card = el("section", { class: "pcb" }, el("div", { class: "bhd" }, B.title, B.show),
+      el("div", { class: "monbox" }, B.cv, B.cap),
+      el("div", { class: "prow" }, B.hex, el("span", { class: "lbl" }, "HEX5 … HEX0")),
+      el("div", { class: "prow" }, B.leds, el("span", { class: "lbl" }, "LEDR")),
+      el("div", { class: "prow" }, B.sws),
+      el("div", { class: "prow" }, key(1), key(0), el("span", { class: "lbl" }, "HOLD A KEY TO PRESS IT")));
+    return B;
   };
-  const leds = b.leds(SIM.t);
-  const swRow = [...Array(10).keys()].reverse().map(n => el("div", {
-      class: "swt" + ((b.phys >> n) & 1 ? " up" : "") + ((mask >> n) & 1 ? " ovr" : ""),
-      title: `SW${n} (board switch)` + ((mask >> n) & 1 ? ": overridden by the PC" : ""),
-      onclick: () => { b.phys ^= 1 << n; poll(); } },
-    (mask >> n) & 1 ? el("span", { class: "pc" }, "PC") : null, el("div", { class: "body" }, el("div", { class: "knob" })), `SW${n}`));
-  const key = (n) => el("button", { class: "key" + ((b.keys >> n) & 1 ? "" : " down"), title: n ? "KEY1: clear counters (hold)" : "KEY0: reset (hold)",
-    onpointerdown: (e) => { e.preventDefault(); b.keys &= ~(1 << n); poll(); } }, `KEY${n}`);
-  const hex = b.hexDigits();
-  return el("div", { class: "sec" }, el("h3", {}, "The board (simulated)"),
-    el("div", { class: "face" },
-      el("div", { class: "monitor" }, CANVAS[i], el("div", { class: "cap" }, "VGA monitor: " + what)),
-      el("div", { class: "pcb" },
-        el("div", { class: "row" }, el("div", { class: "hex7" }, hex.map(h => digit(h.seg, h.dot))), el("span", { class: "lbl" }, "HEX5 … HEX0")),
-        el("div", { class: "row" }, [...Array(10).keys()].reverse().map(k => el("span", { class: "led" + ((leds >> k) & 1 ? " on" : ""), title: LED_NAMES[k] }, el("i"), k)),
-          el("span", { class: "lbl" }, "LEDR")),
-        el("div", { class: "row", style: "margin-top:14px" }, swRow),
-        el("div", { class: "row", style: "margin-bottom:0" }, key(1), key(0), el("span", { class: "lbl" }, "hold a key to press it")))));
-}
-window.addEventListener("pointerup", () => { if (SIM) { SIM.boards.forEach(b => b.keys = 3); poll(); } });
-function drawMonitors() {
-  if (SIM) CANVAS.forEach((c, i) => {
-    if (!c) return;
-    const g = c.getContext("2d"), img = g.createImageData(160, 120), pic = SIM.picture(i), d = img.data;
-    for (let k = 0; k < 19200; k++) { const v = pic[k]; d[4 * k] = (v >> 8) * 17; d[4 * k + 1] = ((v >> 4) & 15) * 17; d[4 * k + 2] = (v & 15) * 17; d[4 * k + 3] = 255; }
-    g.putImageData(img, 0, 0);
+  BENCH[0] = mk(0); BENCH[1] = mk(1);
+  // the cable: top lane = board 1 -> board 2, bottom lane = board 2 -> board 1
+  const svg = el("svg:svg", { viewBox: "0 0 200 300", class: "cable", "aria-hidden": "true" });
+  BENCH.lanes = [70, 150].map((y, k) => {
+    const g = el("svg:g");
+    const line = el("svg:line", { x1: 8, x2: 192, y1: y, y2: y, class: "wire" });
+    const flow = el("svg:line", { x1: 8, x2: 192, y1: y, y2: y, class: "flow" + (k ? " rev" : "") });
+    const head = el("svg:path", { d: k ? `M14,${y - 7} L4,${y} L14,${y + 7}` : `M186,${y - 7} L196,${y} L186,${y + 7}`, class: "head" });
+    g.append(line, flow, head); svg.append(g); return g;
   });
-  requestAnimationFrame(drawMonitors);
+  BENCH.loops = [[8, 230], [192, 230]].map(([x, y]) => {
+    const p = el("svg:path", { d: `M${x},${y - 30} C${x === 8 ? 60 : 140},${y - 40} ${x === 8 ? 60 : 140},${y + 40} ${x},${y + 30}`, class: "flow loop" });
+    svg.append(p); return p;
+  });
+  BENCH.note = el("div", { class: "cnote" });
+  const mid = el("div", { class: "mid" }, el("div", { class: "ctitle" }, "ETHERNET CABLE"), svg, BENCH.note);
+  bench.append(BENCH[0].card, mid, BENCH[1].card);
+  bench.hidden = false;
+  window.addEventListener("pointerup", () => { SIM.boards.forEach(b => b.keys = 3); poll(); });
 }
+function digitSvg(seg, dot) {      // segments a..g = bits 0..6, active low (stats_display.v)
+  const svg = el("svg:svg", { viewBox: "0 0 22 36" });
+  ["4,2 18,2 16,5 6,5", "18,3 18,17 16,16 16,6", "18,19 18,33 16,30 16,20", "4,34 18,34 16,31 6,31",
+   "4,19 4,33 6,30 6,20", "4,3 4,17 6,16 6,6", "5,18 6,16.5 16,16.5 17,18 16,19.5 6,19.5"]
+    .forEach((pts, k) => svg.append(el("svg:polygon", { points: pts, fill: (seg >> k) & 1 ? "#2a0d0d" : "#ff3b30" })));
+  svg.append(el("svg:circle", { cx: 20.5, cy: 34, r: 1.4, fill: dot ? "#ff3b30" : "#2a0d0d" }));
+  return svg;
+}
+function renderBench() {
+  if (!BENCH.length) return;
+  SIM.boards.forEach((b, i) => {
+    const B = BENCH[i], sw = b.sw(), mask = (b.src >> 10) & 0x3FF, t = SIM.t;
+    const rxView = (sw >> 8) & 1 || (sw >> 9) & 1;
+    B.title.textContent = `BOARD ${b.roleB() ? "B" : "A"} · DE10-LITE ${i + 1}`;
+    B.show.disabled = VIEW === i; B.show.textContent = VIEW === i ? "ON THE WHEEL" : "SHOW ON WHEEL";
+    B.card.classList.toggle("viewed", VIEW === i);
+    B.cap.textContent = b.inReset() ? "HELD IN RESET" : !rxView ? "PREVIEW OF THE VIDEO IT SENDS" : (sw >> 7) & 1 ? "VGA TEST PATTERN (SW7)" : b.linkUp(t) ? "RECEIVED VIDEO" : "NO LINK";
+    B.hex.replaceChildren(...b.hexDigits().map(h => digitSvg(h.seg, h.dot)));
+    const leds = b.leds(t);
+    [...B.leds.children].forEach((n, j) => n.classList.toggle("on", !!((leds >> (9 - j)) & 1)));
+    [...B.sws.children].forEach((n, j) => { const k = 9 - j; n.classList.toggle("up", !!((b.phys >> k) & 1)); n.classList.toggle("ovr", !!((mask >> k) & 1));
+      n.title = `SW${k} on the board` + ((mask >> k) & 1 ? `: overridden by the PC (the design uses ${(sw >> k) & 1 ? "up" : "down"})` : ""); });
+  });
+  // cable lanes: is anyone sending that way, and is the far end listening?
+  const w = SIM.wiring, alive = (i) => !SIM.boards[i].inReset();
+  const lane = [w === "ab" || w === "both", w === "both"];
+  BENCH.lanes.forEach((g, k) => { const from = k, to = 1 - k, on = lane[k] && alive(from) && alive(to);
+    g.style.display = lane[k] ? "" : "none"; g.classList.toggle("on", on); });
+  BENCH.loops.forEach((p, i) => { p.style.display = w === "loop" ? "" : "none"; p.classList.toggle("on", w === "loop" && alive(i)); });
+  BENCH.note.innerHTML = {
+    ab: "BOARD 1 → BOARD 2<br>VIDEO UDP 5000<br>AUDIO UDP 5001<br>MIC ON 1 · DAC ON 2",
+    both: "BOTH WAYS<br>VIDEO UDP 5000<br>AUDIO UDP 5001",
+    loop: "LOOPBACK JUMPERS<br>EACH BOARD HEARS ITSELF<br>(SET LOOPBACK, SW8)",
+    none: "NOTHING CONNECTED" }[w];
+}
+function drawBench() { if (BENCH.length) SIM.boards.forEach((b, i) => paint(BENCH[i].cv, SIM.picture(i))); }
 
 // Start: use hmi_app.py when the page comes from it, otherwise simulate.
 let SIM = null;
@@ -609,14 +970,18 @@ let SIM = null;
   if (location.protocol.startsWith("http") && !new URLSearchParams(location.search).has("sim")) {
     try { const r = await fetch("/api/state", { cache: "no-store" }); server = r.ok && (await r.json()).boards !== undefined; } catch (e) { server = false; }
   }
+  build();
   if (!server) {
     SIM = new SimWorld();
-    document.getElementById("simbar").hidden = false;
-    document.getElementById("wiring").addEventListener("change", e => { SIM.wiring = e.target.value; });
-    requestAnimationFrame(drawMonitors);
+    document.body.classList.add("simmode");
+    $("simbar").hidden = false;
+    $("wiring").addEventListener("change", e => { SIM.wiring = e.target.value; poll(); });
+    buildBench();
   }
-  poll();
-  setInterval(poll, 500);
+  fit();
+  await poll();
+  requestAnimationFrame(drawScreen);
+  setInterval(poll, SIM ? 250 : 500);
 })();
 </script>
 </body>
