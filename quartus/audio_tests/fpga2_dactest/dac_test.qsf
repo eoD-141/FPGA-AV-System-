@@ -1,0 +1,29 @@
+# FPGA 2 output side test: steady 763 Hz tone into the PCM5102A.
+# Open dac_test.qpf in Quartus and press Compile. Pins are already assigned.
+set_global_assignment -name FAMILY "MAX 10"
+set_global_assignment -name DEVICE 10M50DAF484C7G
+set_global_assignment -name TOP_LEVEL_ENTITY dac_test_top
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+
+set_global_assignment -name SDC_FILE dac_test.sdc
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/board_tests/dac_test_top.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/board_tests/reset_sync_n.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_clkgen.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_tx.v
+
+# clk = MAX10_CLK1_50, rst_n = KEY0, DAC on GPIO header pins 32/34/36, LEDR0
+set_location_assignment PIN_P11 -to clk
+set_location_assignment PIN_B8  -to rst_n
+set_location_assignment PIN_Y6  -to bclk
+set_location_assignment PIN_Y5  -to ws
+set_location_assignment PIN_Y4  -to dac_sd
+set_location_assignment PIN_A8  -to led
+
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
+set_instance_assignment -name IO_STANDARD "3.3 V SCHMITT TRIGGER" -to rst_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bclk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ws
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to dac_sd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led

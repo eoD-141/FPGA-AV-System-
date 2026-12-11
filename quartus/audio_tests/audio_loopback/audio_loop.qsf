@@ -1,0 +1,58 @@
+# One board audio loopback: mic -> 80 sample packets -> DAC, no network.
+# Open audio_loop.qpf in Quartus and press Compile. Pins are already assigned.
+set_global_assignment -name FAMILY "MAX 10"
+set_global_assignment -name DEVICE 10M50DAF484C7G
+set_global_assignment -name TOP_LEVEL_ENTITY audio_loop_top
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+
+set_global_assignment -name SDC_FILE audio_loop.sdc
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/board_tests/audio_loop_top.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/board_tests/reset_sync_n.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/sync_fifo.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_clkgen.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_rx.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/audio_pkt_source.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/audio_tx.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/audio_pkt_sink.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/rx_playback.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_clkgen_nco.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_tx.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/audio_rx.v
+
+# clk = MAX10_CLK1_50, rst_n = KEY0, sw0 = SW0
+set_location_assignment PIN_P11 -to clk
+set_location_assignment PIN_B8  -to rst_n
+set_location_assignment PIN_C10 -to sw0
+# Mic on header pins 31/33/35 (GPIO_26/28/30)
+set_location_assignment PIN_AA7 -to mic_sck
+set_location_assignment PIN_AA6 -to mic_ws
+set_location_assignment PIN_AA5 -to mic_sd
+# DAC on header pins 32/34/36 (GPIO_27/29/31)
+set_location_assignment PIN_Y6  -to dac_bck
+set_location_assignment PIN_Y5  -to dac_lck
+set_location_assignment PIN_Y4  -to dac_din
+# LEDR0-9
+set_location_assignment PIN_A8  -to ledr[0]
+set_location_assignment PIN_A9  -to ledr[1]
+set_location_assignment PIN_A10 -to ledr[2]
+set_location_assignment PIN_B10 -to ledr[3]
+set_location_assignment PIN_D13 -to ledr[4]
+set_location_assignment PIN_C13 -to ledr[5]
+set_location_assignment PIN_E14 -to ledr[6]
+set_location_assignment PIN_D14 -to ledr[7]
+set_location_assignment PIN_A11 -to ledr[8]
+set_location_assignment PIN_B11 -to ledr[9]
+
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
+set_instance_assignment -name IO_STANDARD "3.3 V SCHMITT TRIGGER" -to rst_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sw0
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to mic_sck
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to mic_ws
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to mic_sd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to dac_bck
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to dac_lck
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to dac_din
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ledr[*]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to mic_sd

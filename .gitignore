@@ -1,0 +1,16 @@
+# Simulation output
+sim/
+*.vvp
+*.vcd
+*.wlf
+transcript
+work/
+
+# Quartus build output
+db/
+incremental_db/
+output_files/
+simulation/
+greybox_tmp/
+*.qws
+*.bak
