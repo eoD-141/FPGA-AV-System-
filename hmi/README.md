@@ -25,7 +25,14 @@ them with** (Quartus In-System Sources and Probes). No extra hardware.
 3. Two boards on one PC: plug in both cables; you get one panel per board,
    named Board A / Board B from SW9 (or the PC's override of it).
 
-No boards at hand: `python hmi/hmi_app.py --demo` runs two simulated boards.
+No boards at hand: open `hmi/web/index.html` directly in a browser (double-click
+it; no Python needed). Without `hmi_app.py` behind it, the page runs its own
+simulation of two boards: a VGA monitor, the HEX displays, LEDs, clickable
+switches and keys for each board, a wiring choice (A → B cable, both ways,
+loopback jumpers, nothing), and the full dashboard driven through the same
+snapshot/override/clear/reset path as on the board. It is a JavaScript model
+of the design's behaviour, not the Verilog. `?sim` in the address forces it.
+`python hmi/hmi_app.py --demo` still runs the Python demo boards.
 
 Close the Signal Tap / In-System Sources and Probes Editor windows in Quartus
 while the dashboard runs, so only one program uses the JTAG instance.

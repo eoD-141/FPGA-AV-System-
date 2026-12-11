@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FPGA Video Link · HMI</title>
+<meta name="claude:search" content="An operator dashboard (HMI) for a video link between two FPGA boards, with a built-in simulation of both boards. You flip board switches, change video source, inject errors and change the wiring, and watch the VGA monitors, seven-segment displays, LEDs, counters and charts react. It looks like a monitoring console with a green circuit-board panel beside each video monitor.">
 <style>
 :root {
   color-scheme: light;
@@ -71,7 +72,7 @@ th { font: 600 11px var(--sans); color: var(--text-secondary); text-transform: u
 td:first-child, th:first-child { text-align: left; font-family: var(--sans); }
 tr.hot td { color: var(--critical); }
 tr.sep td { border-top: 1px solid var(--line); }
-.ctrls { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px 10px; align-items: center; }
+.ctrls { display: grid; grid-template-columns: 130px max-content 1fr; gap: 8px 10px; align-items: center; }
 .ctrls .name { font-size: 13px; }
 .ctrls .name small { display: block; color: var(--text-muted); font: 11px var(--mono); }
 .seg { justify-self: start; display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
@@ -79,7 +80,7 @@ tr.sep td { border-top: 1px solid var(--line); }
 .seg button:last-child { border-right: 0; }
 .seg button:hover { background: var(--surface-2); }
 .seg button.sel { background: var(--accent); color: #fff; }
-.src { font-size: 11px; white-space: nowrap; }
+.src { font-size: 11px; }
 .src.pc { color: var(--accent); }
 .src.pc a { color: var(--text-secondary); margin-left: 6px; cursor: pointer; text-decoration: underline; }
 .src.hw { color: var(--text-muted); }
@@ -90,6 +91,33 @@ tr.sep td { border-top: 1px solid var(--line); }
 .hint { color: var(--text-muted); font-size: 12px; margin-top: 8px; }
 .empty { padding: 40px; color: var(--text-secondary); }
 @media (max-width: 640px) { main { grid-template-columns: 1fr; padding: 12px; } .kpis { grid-template-columns: repeat(2, 1fr); } .charts { grid-template-columns: 1fr; } .ctrls { grid-template-columns: 1fr; } }
+
+/* ---- simulation mode ---- */
+.simbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 24px; background: color-mix(in srgb, var(--warning) 16%, var(--surface-1)); border-bottom: 1px solid var(--line); font-size: 13px; }
+.simbar b { font-weight: 600; }
+.simbar select { font: 13px var(--sans); padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); }
+.simbar .note { color: var(--text-secondary); flex-basis: 100%; font-size: 12px; }
+.face { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
+.monitor { background: #0b0b0b; border-radius: 8px; padding: 8px 8px 6px; }
+.monitor canvas { width: 304px; height: 228px; display: block; image-rendering: pixelated; background: #000; border-radius: 2px; }
+.monitor .cap { color: #bbb; font-size: 11px; margin-top: 5px; text-align: center; }
+.pcb { background: #14342a; border-radius: 8px; padding: 10px 12px; color: #d9e6dc; }
+.pcb .row { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+.pcb .lbl { font: 10px var(--mono); color: #9fbfa9; }
+.hex7 { display: flex; gap: 4px; background: #0a0a0a; padding: 6px 8px; border-radius: 4px; }
+.hex7 svg { width: 22px; height: 36px; }
+.pcb .led { color: #9fbfa9; }
+.pcb .led i { background: #3b2525; }
+.pcb .led.on i { background: #ff3b30; box-shadow: 0 0 6px #ff3b30; }
+.swt { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; user-select: none; font: 10px var(--mono); color: #9fbfa9; position: relative; }
+.swt .body { width: 14px; height: 28px; background: #222; border-radius: 3px; position: relative; border: 1px solid #555; }
+.swt .knob { position: absolute; left: 1px; width: 10px; height: 12px; background: #e8e8e8; border-radius: 2px; }
+.swt.up .knob { top: 1px; } .swt:not(.up) .knob { bottom: 1px; }
+.swt .pc { position: absolute; top: -12px; font: 9px var(--sans); color: #7fb7ff; }
+.swt.ovr .body { opacity: .55; }
+.key { border: 1px solid #555; background: #2a2a2a; color: #ddd; border-radius: 50%; width: 34px; height: 34px; font: 10px var(--mono); cursor: pointer; }
+.key.down { background: #111; box-shadow: inset 0 2px 4px #000; }
+@media (max-width: 640px) { .face { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -98,10 +126,265 @@ tr.sep td { border-top: 1px solid var(--line); }
   <span class="sub">Ethernet / IPv4 / UDP video between DE10-Lite boards · operator panel</span>
   <span class="clock" id="clock"></span>
 </header>
+<div class="simbar" id="simbar" hidden>
+  <b>Simulation</b> two modelled DE10-Lite boards, no hardware
+  <label>Wiring <select id="wiring">
+    <option value="ab">Board A → Board B (one cable, as in the README)</option>
+    <option value="both">A ↔ B (two cables)</option>
+    <option value="loop">Loopback jumpers on each board</option>
+    <option value="none">Nothing connected</option>
+  </select></label>
+  <span class="note">A JavaScript model of the design's behaviour (rates, video sources, error injection, MAC check, LEDs, HEX, VGA, and the HMI snapshot path), not the Verilog. Click the board switches and keys, or use the dashboard controls. Throughput and latency values are modelled.</span>
+</div>
 <main id="boards"><div class="empty">Connecting to the dashboard server…</div></main>
 
 <script>
 "use strict";
+// ============================================================================
+// In-browser simulation: two modelled DE10-Lite boards, used when the page is
+// opened without hmi_app.py (for example as a file, as a published page, or
+// with ?sim in the address). It is a behavioural model of the design written
+// in JavaScript from the RTL comments, not the Verilog itself:
+//   - 3 600 lines per second (120 lines x 30 fps), one Ethernet frame per line
+//   - video sources as in video_source.v (bars, gradient, moving square, image)
+//   - error injection 1 in 1/10/100/1000 frames (error_injector.v) -> FCS error
+//   - MAC address check: a frame sent to the other board's MAC is dropped by a
+//     board that is not that board (mac_drop)
+//   - line_missing when a committed line is not the one after the previous;
+//     a frame goes on screen once its last line is in (frame_buffer_rx swaps
+//     whole buffers, so the picture never tears)
+//   - link_up while good frames arrive (0 after 10 ms without one, mac_rx.v)
+//   - VGA: preview of the own source unless SW9 or SW8 is up; then received
+//     video, dark blue (004) without link, or the SW7 test pattern
+//   - HEX and LEDs as stats_display.v; LED events held 50 ms
+//   - throughput: ~9.0 Mbps at full rate (perf_monitor comment), latency
+//     ~30-32 us (README); both modelled, not measured
+//   - the HMI path as on the board: the dashboard toggles the snapshot bit,
+//     the board copies its counters into the probe (not while in reset), the
+//     dashboard reads the probe; PC switch overrides, clear and reset use the
+//     same source bits as hmi_status.v / top.v
+// ============================================================================
+const SIM_IMAGE_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAHgCAIAAAC6s0uzAAANhElEQVR4nO3d7XEaWQKFYXtLCbAh4BBwCHIIKAQcghyCCWEIQYRgQpBCMCGsQmB/eIu+rNWiEd2c/nieX9ilQYxmqt66deq2Ph8Oh08AwG39K/0BAGCKBBgAAgQYAALuyj98eXhNfQ4AGL3fT7PjaydgAAgQYAAIEGAACBBgAAgQYAAIEGAACBBgAAgQYAAIEGAACBBgAAgQYAAIEGAACBBgAAgQYAAIEGAACBBgAAgQYAAIEGAACBBgAAi4O/nTLPQpAGBinIABIECAASBAgAEgQIABIECAASBAgAEgQIABIODkHrBrwABwG07AABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAEHB3/ksA6JPnx6+tv+fX9XPr78n7nIABIECAASBAgAEgwAYM0CNd7LttfV87cbucgAEgQIABIECAASDABgwQkNp6r1H3mW3DH+MEDAABAgwAAQIMAAE2YIAbGeLu20T572UPbs4JGAACBBgAAgQYAAJswAAdGuvuW8ce3JwTMAAECDAABAgwAATYgAFaNrXdt449+H1OwAAQIMAAECDAABBgAwZogd33ffbgvzkBA0CAAANAgAADQIANGOCD7L4fYw/+wwkYAAIEGAACBBgAAgQYAAIEGAACBBgAAgQYAALcAwa4gLu/7ZrynWAnYAAIEGAACBBgAAg43YBnoU8BABNrkBMwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAASc3AOe2BUsgEZ+rTz/+Raei5/zt834nwvtBAwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABAgwAAQIMAAECDAABd+kPANB33zbPx9e/Vl+Dn2Tcyp/zFDgBA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgGdBA1zAc6HbNbXnP5ecgAEgQIABIECAASBAgAEgQIABIECAASBAgAEgwD1ggA9yJ/hjpnz3t+QEDAABAgwAAQIMAAE2YIAW2IPfZ/f9mxMwAAQIMAAECDAABJxuwLPQpwAYkW/bYg9eTncPLn8O+vI3J2AACBBgAAgQYAAIcA8YoENT24NPdl/e5QQMAAECDAABAgwAAScbsGtaAN15KPbRpxHtweW/l4405wQMAAECDAABAgwAAe4BAwQ81NyX7fM2XPeZ+RgnYAAIEGAACBBgAAiwAQP0SJOdtYud2L57e07AABAgwAAQIMAAEGADBhgYe+04OAEDQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQIAAA0CAAANAgAADQMDdyZ9moU8BABPjBAwAAQIMAAECDAABd+e/BGD4di9fj6/vF8/BTwJ/OAEDQIAAA0CAAANAwMkG7BowMCbbYvctlXvw0h5MiBMwAAQIMAAECDAABLgHDIxK3e576dfbhumaEzAABAgwAAQIMAAE2ICBQbp0673m/e3BdMEJGAACBBgAAgQYAAJswMBgdL37Nvm+9mDa4gQMAAECDAABAgwAATbgkdu+fju+Xs5+BT8JfExq963j2dG0xQkYAAIEGAACBBgAAmzAI1TuvnV/bw+mz/q2+zbhrjCXcgIGgAABBoAAAQaAABvwSNTtvpd+vW2YWxri1tuEu8I04QQMAAECDAABAgwAATbgAbt09730Pe3BdGGsu28T7gpTcgIGgAABBoAAAQaAABvwAHSx9V76fe3BXGPKu28dezBOwAAQIMAAECDAABBgA+6p1O5bxx7Mpey+zXl29DQ5AQNAgAADQIAAA0CADbhH+rb71vG7hCnZervjrvC4OQEDQIAAA0CAAANAgA04bCi7bxPuCk+H3ff27MHj4wQMAAECDAABAgwAATbggDHtvnXsweNj9+0Pz44eBydgAAgQYAAIEGAACLAB38gUdt86nh09XHbfYXFXeFicgAEgQIABIECAASDgdAOehT7FSG330919mzi5Kzy3Bydtd7besam9K3xvG+4LJ2AACBBgAAgQYAAIcA+4Bbbe65U/Q3vwbdh9p6n8724PznICBoAAAQaAAAEGgICTDdg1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";
+const SIM_COUNTERS = [["sent", "Lines sent"], ["good", "Good lines received"], ["fcs", "FCS (CRC-32) errors"],
+  ["mac_drop", "MAC address drops"], ["size", "Size errors"], ["rx_err", "MII receive errors"],
+  ["ip_err", "IP header errors"], ["udp_drop", "UDP drops"], ["missing", "Lines missing"],
+  ["late", "Sender late"], ["overflow", "Receive FIFO overflows"]];
+const SIM_ERROR_KEYS = ["fcs", "mac_drop", "size", "rx_err", "ip_err", "udp_drop"];
+const BARS = [0xFFF, 0xFF0, 0x0FF, 0x0F0, 0xF0F, 0xF00, 0x00F, 0x000, 0x888, 0xF80];
+const LINE_RATE = 3600, BYTES_PER_FRAME = 312, HOLD_S = 0.05, LINK_DOWN_S = 0.010;
+
+let SIM_IMAGE = null;                          // Uint16Array(19200), 12-bit pixels
+(function loadImage() {
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = 640; c.height = 480;
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, 640, 480).data, out = new Uint16Array(19200);
+    for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) {
+      const i = ((y * 4) * 640 + x * 4) * 4;
+      out[y * 160 + x] = (Math.round(d[i] / 17) << 8) | (Math.round(d[i + 1] / 17) << 4) | Math.round(d[i + 2] / 17);
+    }
+    SIM_IMAGE = out;
+  };
+  img.src = SIM_IMAGE_PNG;
+})();
+
+class SimBoard {
+  constructor(id, roleB) {
+    this.id = id;
+    this.phys = roleB ? (1 << 9) : 0;          // physical switches
+    this.keys = 3;                             // KEY1..0, 1 = released
+    this.src = 0;                              // In-System Sources and Probes source bits
+    this.zero();
+    this.fb = new Uint16Array(19200);          // picture on screen (the SHOW buffer)
+    this.fill = new Uint16Array(19200);        // picture being received (the FILL buffer)
+    this.line = 0; this.acc = 0; this.frame = 0;
+    this.sq = { x: 0, y: 0, dx: 0, dy: 0 };
+    this.expLine = -1; this.lastGood = -1; this.linkClk = false;
+    this.hold = { tx: -1, rx: -1, err: -1, miss: -1, late: -1, ovf: -1 };
+    this.rxBytes = 0; this.tput = 0; this.lat = { avg: 0, min: 0, max: 0, n: 0, sum: 0, lo: 1e9, hi: 0 };
+    this.seq = 0; this.snapPrev = 0; this.probe = null;
+  }
+  zero() {
+    this.cnt = Object.fromEntries(SIM_COUNTERS.map(([k]) => [k, 0]));
+    this.good16 = 0; this.errs16 = 0;
+  }
+  sw() { const m = (this.src >> 10) & 0x3FF, v = this.src & 0x3FF; return (m & v) | (~m & this.phys & 0x3FF); }
+  roleB() { return (this.sw() >> 9) & 1; }
+  inReset() { return !(this.keys & 1) || ((this.src >> 21) & 1); }
+  clearing() { return !(this.keys & 2) || ((this.src >> 20) & 1); }
+  pixel(x, y) {
+    switch (this.sw() & 3) {
+      case 0: return BARS[x >> 4];
+      case 1: return ((x >> 4) << 8) | (((y >> 3) & 15) << 4) | ((this.frame >> 2) & 15);
+      case 2: return (x >= this.sq.x && x < this.sq.x + 16 && y >= this.sq.y && y < this.sq.y + 16) ? 0xF80 : 0x112;
+      default: return SIM_IMAGE ? SIM_IMAGE[y * 160 + x] : 0x888;
+    }
+  }
+  newFrame() {
+    this.frame = (this.frame + 1) & 0xFFFF;
+    const s = this.sq;
+    if (!s.dx) { if (s.x + 2 >= 144) { s.x = 144; s.dx = 1; } else s.x += 2; }
+    else { if (s.x <= 2) { s.x = 0; s.dx = 0; } else s.x -= 2; }
+    if (!s.dy) { if (s.y + 1 >= 104) { s.y = 104; s.dy = 1; } else s.y += 1; }
+    else { if (s.y <= 1) { s.y = 0; s.dy = 0; } else s.y -= 1; }
+  }
+  leds(t) {
+    const on = (k) => t - this.hold[k] < HOLD_S;
+    return (this.linkUp(t) ? 1 : 0) | (on("tx") ? 2 : 0) | (on("rx") ? 4 : 0) | (on("err") ? 8 : 0)
+      | (this.linkClk ? 16 : 0) | (on("miss") ? 32 : 0) | (on("late") ? 64 : 0) | (on("ovf") ? 128 : 0)
+      | (((this.sw() >> 2) & 3) << 8);
+  }
+  linkUp(t) { return this.lastGood >= 0 && t - this.lastGood < LINK_DOWN_S + 0.06; }   // + one simulation step
+  hexDigits() {                                // HEX5..HEX0 as 7-bit active-low patterns (stats_display.v)
+    const sel = (this.sw() >> 2) & 3;
+    const val = [this.good16, this.errs16, this.tput, this.lat.avg][sel];
+    const minDigits = sel === 2 ? 2 : 1;
+    const SEG = [0x40, 0x79, 0x24, 0x30, 0x19, 0x12, 0x02, 0x78, 0x00, 0x10];
+    const LET = [0x42, 0x06, 0x07, 0x47];      // G E t L
+    const d = String(Math.min(val, 99999)).padStart(5, "0").split("").map(Number);   // d[0] = HEX4
+    const out = [{ seg: LET[sel], dot: false }];
+    let shown = false;
+    for (let i = 0; i < 5; i++) {
+      shown = shown || d[i] !== 0 || (5 - i) <= minDigits;
+      out.push({ seg: shown ? SEG[d[i]] : 0x7F, dot: sel === 2 && i === 3 });
+    }
+    return out;                                // [HEX5, HEX4, ..., HEX0]
+  }
+  // ---- HMI probe: copied only when the snapshot bit changes, not in reset ----
+  updateProbe(t) {
+    const snap = (this.src >> 22) & 1;
+    if (this.inReset()) { this.seq = 0; this.snapPrev = snap; return; }
+    if (snap === this.snapPrev) return;
+    this.snapPrev = snap;
+    this.seq = (this.seq + 1) & 0xFF;
+    this.probe = {
+      seq: this.seq, version: 1, link_up: this.linkUp(t), link_clk_ok: this.linkClk, pll_locked: true,
+      sdram_mode: false, frame_id: this.frame, tput_x10: this.tput, lat_avg_us: this.lat.avg,
+      lat_min_us: this.lat.min, lat_max_us: this.lat.max, sw_used: this.sw(), sw_phys: this.phys,
+      keys: this.keys, leds: this.leds(t), counters: { ...this.cnt },
+    };
+  }
+}
+
+class SimWorld {
+  constructor() {
+    this.boards = [new SimBoard(0, false), new SimBoard(1, true)];
+    this.wiring = "ab";                        // ab | both | loop | none
+    this.t = performance.now() / 1000;
+    this.hmi = this.boards.map((b, i) => new SimHmi(i, b));
+    setInterval(() => this.step(), 50);
+    setInterval(() => this.hmi.forEach(h => h.poll(this.t)), 200);   // 5 snapshots/s, like hmi_app.py
+  }
+  target(i) {
+    switch (this.wiring) {
+      case "ab": return i === 0 ? this.boards[1] : null;
+      case "both": return this.boards[1 - i];
+      case "loop": return this.boards[i];
+      default: return null;
+    }
+  }
+  step() {
+    const t = performance.now() / 1000, dt = Math.min(t - this.t, 0.25);
+    this.t = t;
+    for (const b of this.boards) { b.linkClk = false; b.rxBytes = 0; }
+    for (const [i, b] of this.boards.entries()) {
+      if (b.inReset()) { b.zero(); b.acc = 0; b.lastGood = -1; b.expLine = -1; continue; }
+      if (b.clearing()) b.zero();
+      const r = this.target(i);
+      if (r && !r.inReset()) r.linkClk = true;
+      b.acc += LINE_RATE * dt;
+      const sw = b.sw(), inject = (sw >> 4) & 1, div = [1, 10, 100, 1000][(sw >> 5) & 3];
+      const destB = (sw >> 8) & 1 ? b.roleB() : 1 - b.roleB();     // SW8: send to my own MAC
+      while (b.acc >= 1) {
+        b.acc -= 1;
+        const line = b.line;
+        if (line === 0) b.newFrame();
+        b.cnt.sent++; b.hold.tx = t;
+        if (r && !r.inReset()) this.deliver(b, r, line, inject && Math.random() < 1 / div, destB, t);
+        b.line = (line + 1) % 120;
+      }
+    }
+    for (const b of this.boards) {
+      b.tput = dt > 0 ? Math.round(b.rxBytes * 8 / dt / 1e5) : 0;
+      if (!b.linkUp(t)) b.tput = b.rxBytes ? b.tput : 0;
+    }
+  }
+  deliver(s, r, line, damaged, destB, t) {
+    r.rxBytes += BYTES_PER_FRAME;
+    const err = (k) => { r.cnt[k]++; r.errs16 = Math.min(r.errs16 + 1, 65535); r.hold.err = t; };
+    if (damaged) { err("fcs"); return; }
+    if (destB !== r.roleB()) { err("mac_drop"); return; }
+    if (r.expLine >= 0 && line !== r.expLine) { r.cnt.missing++; r.hold.miss = t; }
+    r.expLine = (line + 1) % 120;
+    for (let x = 0; x < 160; x++) r.fill[line * 160 + x] = s.pixel(x, line);
+    if (line === 119) r.fb.set(r.fill);        // whole frame in: swap it onto the screen (no tearing)
+    r.cnt.good++; r.good16 = Math.min(r.good16 + 1, 65535); r.hold.rx = t; r.lastGood = t;
+    const L = r.lat, us = 30 + Math.floor(Math.random() * 3);
+    L.sum += us; L.n++; L.lo = Math.min(L.lo, us); L.hi = Math.max(L.hi, us);
+    if (L.n === 256) { L.avg = L.sum >> 8; L.min = L.lo; L.max = L.hi; L.sum = 0; L.n = 0; L.lo = 1e9; L.hi = 0; }
+  }
+  // VGA picture of board i, 160 x 120 x 12 bit (the 4x upscale is done by the canvas)
+  picture(i) {
+    const b = this.boards[i], sw = b.sw(), out = new Uint16Array(19200);
+    const rxView = (sw >> 8) & 1 || (sw >> 9) & 1;
+    if (b.inReset()) return out;                                  // black while held in reset
+    if (!rxView) { for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) out[y * 160 + x] = b.pixel(x, y); return out; }
+    if ((sw >> 7) & 1) {                                          // SW7: R = h[7:4], G = v[7:4]
+      for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) out[y * 160 + x] = ((((x * 4) >> 4) & 15) << 8) | ((((y * 4) >> 4) & 15) << 4);
+      return out;
+    }
+    if (!b.linkUp(this.t)) { out.fill(0x004); return out; }
+    out.set(b.fb); return out;
+  }
+  // ---- the same /api/state and /api/control shapes as hmi_app.py ----
+  state() { return { boards: this.hmi.map(h => h.snapshot()), time: Date.now() / 1000 }; }
+  control(body) {
+    const h = this.hmi[body.board], b = h.board, F = { source: [0, 2], hex: [2, 2], inject: [4, 1], rate: [5, 2], test: [7, 1], loopback: [8, 1], role: [9, 1] };
+    const setSrc = (val, mask) => { b.src = (b.src & ~0xFFFFF) | (val & 0x3FF) | ((mask & 0x3FF) << 10); };
+    let val = b.src & 0x3FF, mask = (b.src >> 10) & 0x3FF;
+    if (body.action === "set") {
+      const [lo, w] = F[body.field], m = ((1 << w) - 1) << lo;
+      mask |= m; val = (val & ~m) | ((body.value << lo) & m); setSrc(val, mask);
+    } else if (body.action === "release") {
+      if (body.field === "all") mask = 0; else { const [lo, w] = F[body.field]; mask &= ~(((1 << w) - 1) << lo); }
+      setSrc(val, mask);
+    } else if (body.action === "clear" || body.action === "reset") {
+      const bit = body.action === "clear" ? 20 : 21;
+      b.src |= 1 << bit; setTimeout(() => { b.src &= ~(1 << bit); }, 50);
+      h.recent = [];
+    }
+  }
+}
+
+// What hmi_app.py's Board class does, against a simulated board
+class SimHmi {
+  constructor(i, board) { this.id = i; this.board = board; this.state = null; this.stale = 0; this.recent = []; this.rates = {}; this.history = []; this.t0 = performance.now() / 1000; }
+  poll(t) {
+    const b = this.board;
+    b.src ^= 1 << 22;                          // toggle snap
+    b.updateProbe(t);                          // the board copies on the change
+    const d = b.probe;
+    if (!d) { this.stale++; return; }
+    if (this.state && d.seq === this.state.seq) this.stale++; else this.stale = 0;
+    const c = d.counters;
+    this.recent.push([t, c]);
+    while (this.recent.length > 2 && t - this.recent[1][0] >= 1.0) this.recent.shift();
+    const [t0, pc] = this.recent[0], dt = t - t0;
+    if (dt > 0) this.rates = Object.fromEntries(Object.keys(c).map(k => [k, c[k] >= pc[k] ? (c[k] - pc[k]) / dt : 0]));
+    const errRate = SIM_ERROR_KEYS.reduce((a, k) => a + (this.rates[k] || 0), 0);
+    this.history.push([+(t - this.t0).toFixed(2), d.tput_x10 / 10, +(this.rates.good || 0).toFixed(1), +errRate.toFixed(1)]);
+    if (this.history.length > 150) this.history.shift();
+    this.state = { ...d, errors_total: SIM_ERROR_KEYS.reduce((a, k) => a + c[k], 0) };
+  }
+  snapshot() {
+    return { id: this.id, cable: "Simulated board", instance: "0 24 480 simulated", connected: !!this.state,
+      error: "", stale: this.stale, state: this.state, rates: this.rates, sw_mask: (this.board.src >> 10) & 0x3FF,
+      history: this.history, counter_labels: SIM_COUNTERS, error_keys: SIM_ERROR_KEYS };
+  }
+}
+
+
 const SOURCES = ["Colour bars", "Gradient", "Square", "Image"];
 const HEXSEL  = ["Good lines", "Errors", "Mbps", "Latency"];
 const RATES   = ["1 in 1", "1 in 10", "1 in 100", "1 in 1000"];
@@ -122,6 +405,7 @@ const bits = (v, lo, w) => (v >> lo) & ((1 << w) - 1);
 
 async function control(board, body) {
   body.board = board;
+  if (SIM) { SIM.control(body); poll(); return; }
   const r = await fetch("/api/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) { const e = await r.json().catch(() => ({})); alert("Command failed: " + (e.error || r.status)); }
   poll();
@@ -207,6 +491,7 @@ function boardCard(b) {
   const card = el("section", { class: "board" },
     el("div", { class: "bhead" }, el("h2", {}, role), el("span", { class: "cable", title: b.instance }, b.cable), pill));
   if (b.error) card.append(el("div", { class: "errbar" }, b.error));
+  if (SIM) card.append(simFace(b.id));
   if (!s) { card.append(el("div", { class: "sec hint" }, "Waiting for the first snapshot from the board…")); return card; }
 
   const c = s.counters, r = b.rates;
@@ -258,8 +543,7 @@ let busy = false;
 async function poll() {
   if (busy) return; busy = true;
   try {
-    const r = await fetch("/api/state", { cache: "no-store" });
-    const j = await r.json();
+    const j = SIM ? SIM.state() : await (await fetch("/api/state", { cache: "no-store" })).json();
     const main = document.getElementById("boards");
     // keep the page still while a tooltip is open
     if (!document.querySelector(".tip[style*='block']")) {
@@ -270,8 +554,70 @@ async function poll() {
     document.getElementById("boards").replaceChildren(el("div", { class: "empty" }, "Lost the dashboard server (is hmi_app.py still running?)"));
   } finally { busy = false; }
 }
-poll();
-setInterval(poll, 500);
+// ---- Simulation mode: the board face and the VGA monitor ----
+const CANVAS = [];
+function simFace(i) {
+  const b = SIM.boards[i], sw = b.sw(), mask = (b.src >> 10) & 0x3FF;
+  if (!CANVAS[i]) { const c = document.createElement("canvas"); c.width = 160; c.height = 120; CANVAS[i] = c; }
+  const rxView = (sw >> 8) & 1 || (sw >> 9) & 1;
+  const what = b.inReset() ? "held in reset" : !rxView ? "preview of the video it sends (SW9 and SW8 down)"
+    : (sw >> 7) & 1 ? "test pattern (SW7)" : b.linkUp(SIM.t) ? "received video" : "no link: dark blue";
+  const ns = "http://www.w3.org/2000/svg";
+  const digit = (seg, dot) => {   // segments a..g = bits 0..6, active low
+    const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 22 36");
+    const P = ["4,2 18,2 16,5 6,5", "18,3 18,17 16,16 16,6", "18,19 18,33 16,30 16,20", "4,34 18,34 16,31 6,31",
+               "4,19 4,33 6,30 6,20", "4,3 4,17 6,16 6,6", "5,18 6,16.5 16,16.5 17,18 16,19.5 6,19.5"];
+    P.forEach((pts, k) => { const p = document.createElementNS(ns, "polygon"); p.setAttribute("points", pts);
+      p.setAttribute("fill", (seg >> k) & 1 ? "#2a0d0d" : "#ff3b30"); svg.append(p); });
+    const c = document.createElementNS(ns, "circle"); c.setAttribute("cx", 20.5); c.setAttribute("cy", 34); c.setAttribute("r", 1.4);
+    c.setAttribute("fill", dot ? "#ff3b30" : "#2a0d0d"); svg.append(c); return svg;
+  };
+  const leds = b.leds(SIM.t);
+  const swRow = [...Array(10).keys()].reverse().map(n => el("div", {
+      class: "swt" + ((b.phys >> n) & 1 ? " up" : "") + ((mask >> n) & 1 ? " ovr" : ""),
+      title: `SW${n} (board switch)` + ((mask >> n) & 1 ? ": overridden by the PC" : ""),
+      onclick: () => { b.phys ^= 1 << n; poll(); } },
+    (mask >> n) & 1 ? el("span", { class: "pc" }, "PC") : null, el("div", { class: "body" }, el("div", { class: "knob" })), `SW${n}`));
+  const key = (n) => el("button", { class: "key" + ((b.keys >> n) & 1 ? "" : " down"), title: n ? "KEY1: clear counters (hold)" : "KEY0: reset (hold)",
+    onpointerdown: (e) => { e.preventDefault(); b.keys &= ~(1 << n); poll(); } }, `KEY${n}`);
+  const hex = b.hexDigits();
+  return el("div", { class: "sec" }, el("h3", {}, "The board (simulated)"),
+    el("div", { class: "face" },
+      el("div", { class: "monitor" }, CANVAS[i], el("div", { class: "cap" }, "VGA monitor: " + what)),
+      el("div", { class: "pcb" },
+        el("div", { class: "row" }, el("div", { class: "hex7" }, hex.map(h => digit(h.seg, h.dot))), el("span", { class: "lbl" }, "HEX5 … HEX0")),
+        el("div", { class: "row" }, [...Array(10).keys()].reverse().map(k => el("span", { class: "led" + ((leds >> k) & 1 ? " on" : ""), title: LED_NAMES[k] }, el("i"), k)),
+          el("span", { class: "lbl" }, "LEDR")),
+        el("div", { class: "row", style: "margin-top:14px" }, swRow),
+        el("div", { class: "row", style: "margin-bottom:0" }, key(1), key(0), el("span", { class: "lbl" }, "hold a key to press it")))));
+}
+window.addEventListener("pointerup", () => { if (SIM) { SIM.boards.forEach(b => b.keys = 3); poll(); } });
+function drawMonitors() {
+  if (SIM) CANVAS.forEach((c, i) => {
+    if (!c) return;
+    const g = c.getContext("2d"), img = g.createImageData(160, 120), pic = SIM.picture(i), d = img.data;
+    for (let k = 0; k < 19200; k++) { const v = pic[k]; d[4 * k] = (v >> 8) * 17; d[4 * k + 1] = ((v >> 4) & 15) * 17; d[4 * k + 2] = (v & 15) * 17; d[4 * k + 3] = 255; }
+    g.putImageData(img, 0, 0);
+  });
+  requestAnimationFrame(drawMonitors);
+}
+
+// Start: use hmi_app.py when the page comes from it, otherwise simulate.
+let SIM = null;
+(async () => {
+  let server = false;
+  if (location.protocol.startsWith("http") && !new URLSearchParams(location.search).has("sim")) {
+    try { const r = await fetch("/api/state", { cache: "no-store" }); server = r.ok && (await r.json()).boards !== undefined; } catch (e) { server = false; }
+  }
+  if (!server) {
+    SIM = new SimWorld();
+    document.getElementById("simbar").hidden = false;
+    document.getElementById("wiring").addEventListener("change", e => { SIM.wiring = e.target.value; });
+    requestAnimationFrame(drawMonitors);
+  }
+  poll();
+  setInterval(poll, 500);
+})();
 </script>
 </body>
 </html>
