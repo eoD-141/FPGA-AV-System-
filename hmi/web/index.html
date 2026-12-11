@@ -583,7 +583,7 @@ function build() {
     ["full", 215, 446, "FULL SCREEN", "THIS PC", "btn_full", toggleFull, "Full screen on this PC"],
     ["loop", 330, 446, "LOOPBACK", "SW8", "btn_loop", () => setField("loopback", 1 - fieldVal("loopback")), "Loopback: the board sends to itself (SW8)"],
     ["inj", 157, 560, "INJECT ERR", "SW4", "btn_inj", () => setField("inject", 1 - fieldVal("inject")), "Inject errors on or off (SW4)"],
-    ["rst", 273, 560, "RESET", "KEY0", "btn_rst", () => { if (confirm(`Reset ${roleName()}? The link restarts.`)) control({ action: "reset" }); }, "Reset the design (KEY0)"],
+    ["rst", 273, 560, "RESET", "KEY0", "btn_rst", armReset, "Reset the design (KEY0)"],
     ["pc", 1110, 446, "PC CONTROL", "HAND BACK", "btn_pc", () => control({ action: "release", field: "all" }), "PC control: give every switch back to the board"],
     ["ab", 1225, 446, "BOARD ROLE", "SW9", "btn_ab", () => setField("role", 1 - fieldVal("role")), "Board role A or B (SW9)"],
     ["clr", 1340, 446, "CLEAR", "KEY1", "btn_clr", () => control({ action: "clear" }), "Clear the counters (KEY1)"],
@@ -657,6 +657,16 @@ function showDial(D, sel, pc) {
   D.knobBox.setAttribute("aria-valuenow", String(Math.max(0, sel) + 1));
   D.knobBox.setAttribute("aria-valuetext", sel < 0 ? "custom" : D.names[sel]);
   D.title.lastChild.innerHTML = esc(D.titleText) + (pc ? ' <span class="pc">· PC</span>' : "");
+}
+// RESET asks first, in the page (no browser dialog): the first press arms it
+// for 3 s and says so, the second press resets.
+let resetArmed = 0;
+function armReset() {
+  const sub = BTN.rst.querySelector(".sb");
+  if (resetArmed) { clearTimeout(resetArmed); resetArmed = 0; sub.textContent = "KEY0"; BTN.rst.classList.remove("lit"); control({ action: "reset" }); return; }
+  sub.textContent = "PRESS AGAIN TO RESET"; BTN.rst.classList.add("lit");
+  toast(`PRESS RESET AGAIN TO RESET ${roleName()}`);
+  resetArmed = setTimeout(() => { resetArmed = 0; sub.textContent = "KEY0"; BTN.rst.classList.remove("lit"); }, 3000);
 }
 function flipSwitch(n) {
   const f = SW_FIELD[n], [lo, w] = F[f];
@@ -815,7 +825,7 @@ function openHelp() {
     ["FULL SCREEN", "this PC", "Fills the screen with the wheel. Press again or Esc to leave."],
     ["LOOPBACK", "SW8", "The board sends to its own address. Needs the jumper from GPIO 0-5 to 20-25."],
     ["INJECT ERR", "SW4", "Corrupts frames at the ERROR RATE. They count as FRAME ERRORS on the receiver."],
-    ["RESET", "KEY0", "Restarts the design. Asks first."],
+    ["RESET", "KEY0", "Restarts the design. Press twice within 3 s."],
     ["PC CONTROL", "-", "A switch set from this page overrides the board switch (shown in blue). This hands every switch back."],
     ["BOARD ROLE", "SW9", "Board A or Board B. Each board sends to the other one's address."],
     ["CLEAR", "KEY1", "Clears every counter."],

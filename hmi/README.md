@@ -46,7 +46,7 @@ HELP explains every control and lists every counter.
 | Shift lights (15) | Link load: received Mbps on the 100 Mbps link, about 6.7 % per light |
 | Screen | Simulation: the board's modelled VGA output. With boards: redrawn by the PC with the board's VGA rules (preview, SW7 test pattern, no link, or the other board's video) from the switches and frame numbers it reads; the video itself does not come over the USB cable |
 | VIDEO / AUDIO lights | LEDR0-2 (link up, sending, receiving) / LEDR8-9 (audio playing, audio error) |
-| Buttons | TEST BARS SW7, LOOPBACK SW8, INJECT ERR SW4, BOARD ROLE SW9, CLEAR KEY1, RESET KEY0 (asks first), PC CONTROL (hand every switch back), FULL SCREEN, HELP, NEXT BOARD |
+| Buttons | TEST BARS SW7, LOOPBACK SW8, INJECT ERR SW4, BOARD ROLE SW9, CLEAR KEY1, RESET KEY0 (press twice), PC CONTROL (hand every switch back), FULL SCREEN, HELP, NEXT BOARD |
 | Dials | BOARD DISPLAY SW3-2, ERROR RATE SW6-5, SCENE (8 preset switch combinations, SC- / SC+ step through them) |
 | SWITCHES | SW9-0 as the design uses them; blue = set by the PC; click to flip |
 
