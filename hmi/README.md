@@ -1,0 +1,76 @@
+# PC dashboard (HMI)
+
+A browser dashboard that shows each DE10-Lite's link status, throughput,
+latency, frame rate and every error counter live, and lets you set the
+board switches, clear the counters and reset the design from the PC.
+
+It talks to the boards through the **USB-Blaster cable you already program
+them with** (Quartus In-System Sources and Probes). No extra hardware.
+
+```
+ Browser  <--HTTP-->  hmi_app.py  <--TCP 127.0.0.1-->  quartus_stp -t hmi_bridge.tcl  <--JTAG-->  board
+ (web/index.html)     (Python 3)                       (one per USB-Blaster)                       hmi_jtag + hmi_status
+```
+
+## Run it
+
+1. Compile `quartus/video_stream.qpf` (or the `video_stream_sdram` revision)
+   and program the board(s). The HMI block is part of the normal build.
+2. On the PC with Quartus: double-click `hmi/start_hmi.bat`, or run
+   `python hmi/hmi_app.py`.
+   It finds `quartus_stp` (PATH, `QUARTUS_ROOTDIR`, or the usual
+   `C:\intelFPGA_lite\...` / `C:\altera_lite\...` folders; else pass
+   `--quartus <...\quartus\bin64>`), starts one bridge per USB-Blaster and
+   opens `http://127.0.0.1:8080/` (or the next free port if another program has 8080; the console prints the address).
+3. Two boards on one PC: plug in both cables; you get one panel per board,
+   named Board A / Board B from SW9 (or the PC's override of it).
+
+No boards at hand: open `hmi/web/index.html` directly in a browser (double-click
+it; no Python needed). Without `hmi_app.py` behind it, the page runs its own
+simulation of two boards: a VGA monitor, the HEX displays, LEDs, clickable
+switches and keys for each board, a wiring choice (A → B cable, both ways,
+loopback jumpers, nothing), and the full dashboard driven through the same
+snapshot/override/clear/reset path as on the board. It is a JavaScript model
+of the design's behaviour, not the Verilog. `?sim` in the address forces it.
+`python hmi/hmi_app.py --demo` still runs the Python demo boards.
+
+Close the Signal Tap / In-System Sources and Probes Editor windows in Quartus
+while the dashboard runs, so only one program uses the JTAG instance.
+
+## What it shows and controls
+
+| Panel | Source on the board |
+|---|---|
+| Link up, link clock, PLL locked, SDRAM/M9K, frame number | `hmi_status` w0 |
+| Throughput, latency avg/min/max | `perf_monitor` (same as the HEX modes t / L) |
+| Lines sent, good lines, FCS / MAC / size / MII / IP / UDP errors, missing, late, overflow | 32-bit counters in `hmi_status` (the HEX ones are 16-bit) |
+| LEDR9–0, switches, keys | as on the board |
+| Per-second rates, fps, charts | computed by `hmi_app.py` over the last second |
+
+Controls: video source (SW1–0), error injection and rate (SW4, SW6–5),
+loopback (SW8), board role (SW9), VGA test pattern (SW7), HEX readout
+(SW3–2), clear counters (KEY1), reset (KEY0). A switch set from the PC
+overrides the physical one until you press "back to SWx" or "Give all
+switches back to the board"; the panel always says which one is in charge.
+
+## Register map
+
+Source (PC → board, 24 bits): `[9:0]` switch values, `[19:10]` override
+mask (1 = PC), `[20]` clear, `[21]` reset, `[22]` snapshot toggle.
+
+Probe (board → PC, 480 bits = 15 × 32-bit words), frozen between
+snapshots: the PC toggles bit 22, then reads. See the header of
+`rtl/hmi_status.v` for every word. `HMI_VERSION` (w0 bits 11–8) must match
+`hmi_app.py`.
+
+## Files
+
+| File | What |
+|---|---|
+| `rtl/ip/hmi_jtag.v` | The `altsource_probe` instance "HMI0" (simulation model under `SIMULATION`) |
+| `rtl/hmi_status.v` | Counters, snapshot register, register map |
+| `hmi/hmi_bridge.tcl` | Runs in `quartus_stp`, serves one board on a local TCP port |
+| `hmi/hmi_app.py` | Web server, polling, rates, demo boards (standard library only) |
+| `hmi/web/index.html` | The dashboard page |
+| `hmi/test/mock_quartus.tcl` | Fake Quartus commands to test the bridge with plain `tclsh` |
+| `tb/tb_hmi_status.v` | Unit test; `tb/tb_top_loopback.v` part 3 tests the whole path |

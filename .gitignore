@@ -1,10 +1,11 @@
-# Simulation output
+# Simulation output (scripts/run_all_tests.sh, scripts/run_audio_tests.sh)
 sim/
 *.vvp
 *.vcd
 *.wlf
 transcript
 work/
+__pycache__/
 
 # Quartus build output
 db/
@@ -14,3 +15,12 @@ simulation/
 greybox_tmp/
 *.qws
 *.bak
+*.rpt
+*.summary
+*.smsg
+*.done
+*.jdi
+*.pin
+*.sld
+*.sof
+*.pof
