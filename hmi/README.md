@@ -27,11 +27,37 @@ them with** (Quartus In-System Sources and Probes). No extra hardware.
 
 No boards at hand: open `hmi/web/index.html` directly in a browser (double-click
 it; no Python needed). Without `hmi_app.py` behind it, the page runs its own
-simulation of two boards: a VGA monitor, the HEX displays, LEDs, clickable
-switches and keys for each board, a wiring choice (A → B cable, both ways,
-loopback jumpers, nothing), and the full dashboard driven through the same
-snapshot/override/clear/reset path as on the board. It is a JavaScript model
-of the design's behaviour, not the Verilog. `?sim` in the address forces it.
+simulation of two boards. Under the wheel it shows both boards on a bench:
+each one's VGA monitor, HEX displays, LEDs, clickable switches and keys, and
+the cable between them with the packets flowing (wiring: both ways, A → B,
+loopback jumpers, nothing). The wheel drives the simulated boards through the
+same snapshot/override/clear/reset path as on the board. It is a JavaScript
+model of the design's behaviour, not the Verilog. `?sim` in the address forces it.
+
+## The wheel
+
+The page looks like a racing-wheel dashboard: carbon plate, shift lights,
+a screen in the middle, data pods on the sides, round buttons and numbered
+dials. One board is shown at a time; NEXT BOARD steps to the other one.
+HELP explains every control and lists every counter.
+
+| Part | What it is |
+|---|---|
+| Shift lights (15) | Link load: received Mbps on the 100 Mbps link, about 6.7 % per light |
+| Screen | Simulation: the board's modelled VGA output. With boards: redrawn by the PC with the board's VGA rules (preview, SW7 test pattern, no link, or the other board's video) from the switches and frame numbers it reads; the video itself does not come over the USB cable |
+| VIDEO / AUDIO lights | LEDR0-2 (link up, sending, receiving) / LEDR8-9 (audio playing, audio error) |
+| Buttons | TEST BARS SW7, LOOPBACK SW8, INJECT ERR SW4, BOARD ROLE SW9, CLEAR KEY1, RESET KEY0 (press twice), PC CONTROL (hand every switch back), FULL SCREEN, HELP, NEXT BOARD |
+| Dials | BOARD DISPLAY SW3-2, ERROR RATE SW6-5, SCENE (8 preset switch combinations, SC- / SC+ step through them) |
+| SWITCHES | SW9-0 as the design uses them; blue = set by the PC; click to flip |
+
+Colour code of the buttons: green = link mode, yellow = view, blue = clear,
+red = reset, purple = screen and scenes, orange = errors and help. Every
+control is a real button or slider: Tab, Space/Enter and the arrow keys work.
+Audio has no counters in the probe yet; the AUDIO pod shows LEDR8-9.
+
+The images in `web/img` are three.js renders of the buttons, knobs and carbon
+plate; `web/fonts/Michroma-Regular.ttf` is under the SIL Open Font License
+(`web/fonts/OFL.txt`).
 `python hmi/hmi_app.py --demo` still runs the Python demo boards.
 
 Close the Signal Tap / In-System Sources and Probes Editor windows in Quartus
@@ -72,5 +98,6 @@ snapshots: the PC toggles bit 22, then reads. See the header of
 | `hmi/hmi_bridge.tcl` | Runs in `quartus_stp`, serves one board on a local TCP port |
 | `hmi/hmi_app.py` | Web server, polling, rates, demo boards (standard library only) |
 | `hmi/web/index.html` | The dashboard page |
+| `hmi/web/img`, `hmi/web/fonts` | Rendered button, knob and plate images; the Michroma font |
 | `hmi/test/mock_quartus.tcl` | Fake Quartus commands to test the bridge with plain `tclsh` |
 | `tb/tb_hmi_status.v` | Unit test; `tb/tb_top_loopback.v` part 3 tests the whole path |

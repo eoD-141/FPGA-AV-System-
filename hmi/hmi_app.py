@@ -23,6 +23,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import random
 import shutil
 import socket
@@ -36,6 +37,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(HERE, "web")
 BRIDGE_TCL = os.path.join(HERE, "hmi_bridge.tcl")
+# Files the page loads besides index.html: the rendered buttons, knobs and
+# carbon plate (web/img) and the bundled font (web/fonts). Only these two
+# folders, plain file names and these types are served.
+STATIC_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".ttf": "font/ttf"}
+STATIC_PATH = re.compile(r"^/(img|fonts)/([A-Za-z0-9_-]+(\.[a-z]+))$")
 
 # ---------------------------------------------------------------------------
 # Register map (must match rtl/hmi_status.v)
@@ -208,7 +214,8 @@ class DemoLink:
             n_in = sender._take_new_lines(self)
             ssw = sender.sw_used()
             self._receive(n_in, (ssw >> 4) & 1, (ssw >> 5) & 3)
-        tput = 90 + random.randint(-1, 1) if link else 0
+        # 9.0 Mbps of video plus 1.6 Mbps of audio (UDP port 5001), as in the README
+        tput = 106 + random.randint(-1, 1) if link else 0
         lat = 30 + random.randint(0, 2) if link else 0
         self.seq = (self.seq + 1) & 0xFF
         flags = (1 if link else 0) | (2 if link else 0) | 4
@@ -218,8 +225,10 @@ class DemoLink:
             w[n] = min(self.cnt[k], 0xFFFFFFFF)
         w[12] = tput | (lat << 16)
         w[13] = (max(lat - 2, 0)) | ((lat + 3 if link else 0) << 16)
+        # LEDR9-8 are audio (top.v): 8 playing, 9 audio error
+        errs = link and (sender.sw_used() >> 4) & 1
         leds = (1 if link else 0) | 2 | (4 if n_in else 0) | (16 if link else 0) \
-            | (((sw >> 2) & 3) << 8) | ((8 | 32) if link and (sender.sw_used() >> 4) & 1 else 0)
+            | (256 if link else 0) | ((8 | 32 | 512) if errs else 0)
         w[14] = sw | (self.sw_phys << 10) | (0b11 << 20) | (leds << 22)
         v = 0
         for n, x in enumerate(w):
@@ -494,6 +503,13 @@ def make_handler(boards):
             if self.path in ("/", "/index.html"):
                 with open(os.path.join(WEB_DIR, "index.html"), "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8")
+            elif STATIC_PATH.match(self.path) and STATIC_PATH.match(self.path).group(3) in STATIC_TYPES:
+                m = STATIC_PATH.match(self.path)
+                f = os.path.join(WEB_DIR, m.group(1), m.group(2))
+                if not os.path.isfile(f):
+                    return self._send(404, '{"error":"not found"}')
+                with open(f, "rb") as fh:
+                    self._send(200, fh.read(), STATIC_TYPES[m.group(3)])
             elif self.path == "/api/state":
                 self._send(200, json.dumps({"boards": [b.snapshot() for b in boards], "time": time.time()}))
             else:
