@@ -85,7 +85,10 @@ module mac_rx (
     reg [31:0] crc      = CRC_INIT;           // Running CRC register (not yet inverted)
     reg        mine_ok  = 1'b0;               // Destination bytes so far equal my_mac
     reg        bcast_ok = 1'b0;               // Destination bytes so far equal FF:FF:FF:FF:FF:FF
-    reg [18:0] quiet    = 19'd0;              // clk cycles since the last good frame (saturates)
+    // Width of the link-up timer follows LINK_DOWN_CLKS, so the timer can always
+    // reach it (a fixed width would leave link_up stuck at 1 if the constant grew).
+    localparam QUIET_W = $clog2(LINK_DOWN_CLKS + 1);
+    reg [QUIET_W-1:0] quiet = {QUIET_W{1'b0}}; // clk cycles since the last good frame (saturates)
 
     // CRC-32, reflected form, one byte per call. Same maths as Zeyad's crc32.v:
     // XOR the byte into the low 8 bits, then 8 times: shift right, and XOR with
@@ -117,7 +120,9 @@ module mac_rx (
 
     wire [31:0] crc_next = crc32_byte(crc, sr3);      // CRC including the byte leaving the delay line
     wire [31:0] fcs_rx   = {in_byte, sr0, sr1, sr2};  // On in_last: the received FCS (sent LSB first)
-    wire [10:0] total    = cnt + 11'd1;               // Frame length including this byte (Dest MAC..FCS)
+    // Frame length including this byte (Dest MAC..FCS). One bit wider than cnt, so
+    // a frame long enough to saturate cnt (2047) gives 2048 > MAX_FRAME, not 0.
+    wire [11:0] total    = {1'b0, cnt} + 12'd1;
 
     always @(posedge clk) begin
         // ---- Defaults: every output pulse lasts exactly one clock ----
@@ -133,14 +138,14 @@ module mac_rx (
         if (out_valid && !out_ready) rx_err <= 1'b1;  // udp_ip_rx could not take a byte
 
         // ---- Link-up timer: drop link_up after LINK_DOWN_CLKS without a good frame ----
-        if (quiet != {19{1'b1}})      quiet   <= quiet + 19'd1;
+        if (quiet != {QUIET_W{1'b1}}) quiet   <= quiet + 1'b1;
         if (quiet >= LINK_DOWN_CLKS)  link_up <= 1'b0;
 
         if (rst) begin
             state   <= S_IDLE;
             cnt     <= 11'd0;
             link_up <= 1'b0;
-            quiet   <= 19'd0;
+            quiet   <= {QUIET_W{1'b0}};
         end else if (in_valid) begin
             if (in_first) begin
                 // ---- A new frame starts, whatever state we were in ----
@@ -210,7 +215,7 @@ module mac_rx (
                             else begin
                                 frame_good <= 1'b1;
                                 link_up    <= 1'b1;
-                                quiet      <= 19'd0;
+                                quiet      <= {QUIET_W{1'b0}};
                             end
                         end
                     end

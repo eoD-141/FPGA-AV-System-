@@ -7,15 +7,16 @@ bash scripts/run_all_tests.sh          # all 28 checks, about 5 minutes on 4 cor
 bash scripts/run_all_tests.sh quick    # skips the long display, system and frame-buffer soak tests
 ```
 
-Last result (Icarus Verilog 12.0, 10 Dec): **28 passed, 0 failed**. The error and stress tests added on 10 Dec are described in `docs/STRESS_TESTS.md`.
+Last result (Icarus Verilog 12.0, 10 Dec): **30 passed, 0 failed**. The error and stress tests added on 10 Dec are described in `docs/STRESS_TESTS.md`; the review of Omar's wave 1 files (two more tests) in `docs/WAVE1_REVIEW.md`.
 
 ## Modules, owners and PASS lines
 
 | Module | Owner | Testbench | PASS line |
 |---|---|---|---|
-| project_params.vh, reset_sync, sync_2ff, async_fifo | Omar | tb_sync_2ff, tb_async_fifo | `tb_sync_2ff: errors=0 -> PASS`, `tb_async_fifo complete: errors=0 -> PASS` |
+| project_params.vh, reset_sync, sync_2ff, async_fifo | Omar | tb_sync_2ff, tb_async_fifo, tb_async_fifo_stress (every FIFO size and clock pair in the design) | `tb_sync_2ff: errors=0 -> PASS`, `tb_async_fifo complete: errors=0 -> PASS`, `tb_async_fifo_stress: 5 configs, 123785 words, errors=0 -> PASS` |
 | mii_rx, mac_rx | Omar | tb_rx_path (11 cases) | `tb_rx_path: errors=0 -> PASS` |
 | frame_blaster, rx_test_top | Omar | tb_rx_test_top | `tb_rx_test_top: errors=0 -> PASS` |
+| make_test_frame.py | Omar | script_tests (constants vs project_params.vh, same frame as ref_model.py) | `script_tests: Ran 9 tests ... -> PASS` |
 | ref_model.py | Eyad | used by every TX/RX testbench | reproduces Omar's `test_frame.hex` byte for byte |
 | ip_checksum | Eyad | tb_ip_checksum (300 random headers) | `tb_ip_checksum: 300 headers, errors=0 -> PASS` |
 | udp_ip_tx | Eyad | tb_udp_ip_tx (10 lines, random out_ready) | `tb_udp_ip_tx: 10 lines, 2900 bytes, errors=0 -> PASS` |
