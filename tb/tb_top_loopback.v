@@ -82,6 +82,7 @@ module tb_top_loopback;
         n_ovf = n_ovf + 1;
     end
 
+    integer n_late = 0;
     integer n_ok = 0, n_fcs = 0, n_ip = 0, n_udp = 0, n_miss = 0, n_other = 0, errors = 0;
     always @(posedge clk) begin
         if (dut.frame_ok) n_ok = n_ok + 1;
@@ -90,6 +91,7 @@ module tb_top_loopback;
         if (dut.udp_drop) n_udp = n_udp + 1;
         if (dut.line_missing) n_miss = n_miss + 1;
         if (dut.ev_mac || dut.ev_size || dut.ev_rx) n_other = n_other + 1;
+        if (dut.late) n_late = n_late + 1;
     end
 
     // ---- Screen checker: follow the VGA pins with our own counters ----
@@ -253,11 +255,18 @@ module tb_top_loopback;
         #500 KEY[0] = 1;
         // Part 1: two video frames (240 lines) plus the display catching up
         wait (n_ok >= 250);
+`ifdef TB_OVERLOAD
+        // Overload: each audio packet takes a whole line slot, so the sender
+        // skips a line (late) and the receiver sees it missing. Allowed only
+        // as many times as the sender reported late.
+        if (n_fcs || n_ip || n_udp || n_other || n_miss > n_late) begin
+`else
         if (n_fcs || n_ip || n_udp || n_other || n_miss) begin
+`endif
             errors = errors + 1;
-            $display("ERROR part 1: fcs=%0d ip=%0d udp=%0d other=%0d missing=%0d", n_fcs, n_ip, n_udp, n_other, n_miss);
+            $display("ERROR part 1: fcs=%0d ip=%0d udp=%0d other=%0d missing=%0d late=%0d", n_fcs, n_ip, n_udp, n_other, n_miss, n_late);
         end
-        $display("  part 1: %0d lines received and committed, 0 errors, link_up=%b, LEDR=%b", n_ok, dut.link_up, LEDR);
+        $display("  part 1: %0d lines received and committed, 0 errors, %0d missing, %0d late, link_up=%b, LEDR=%b", n_ok, n_miss, n_late, dut.link_up, LEDR);
         wait (dut.v == 500);                           // a picture boundary after frames were committed
         check_one_picture;
         shown = seg2dig(HEX4[6:0])*10000 + seg2dig(HEX3[6:0])*1000 + seg2dig(HEX2[6:0])*100 + seg2dig(HEX1[6:0])*10 + seg2dig(HEX0[6:0]);
