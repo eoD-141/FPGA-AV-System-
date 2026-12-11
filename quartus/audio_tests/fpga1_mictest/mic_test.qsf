@@ -1,0 +1,47 @@
+# FPGA-1 input-side test: INMP441 mic -> I2S RX -> FIFO -> LED loudness bar.
+# Open mic_test.qpf in Quartus and press Compile. Pins are already assigned.
+set_global_assignment -name FAMILY "MAX 10"
+set_global_assignment -name DEVICE 10M50DAF484C7G
+set_global_assignment -name TOP_LEVEL_ENTITY mic_test_top
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+
+set_global_assignment -name SDC_FILE mic_test.sdc
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/board_tests/mic_test_top.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/board_tests/reset_sync_n.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_clkgen.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/i2s_rx.v
+set_global_assignment -name VERILOG_FILE ../../../rtl/audio/sync_fifo.v
+
+# clk = MAX10_CLK1_50, rst_n = KEY0, mic on GPIO header pins 31/33/35
+set_location_assignment PIN_P11 -to clk
+set_location_assignment PIN_B8  -to rst_n
+set_location_assignment PIN_AA7 -to bclk
+set_location_assignment PIN_AA6 -to ws
+set_location_assignment PIN_AA5 -to mic_sd
+# LEDR0..LEDR9
+set_location_assignment PIN_A8  -to ledr[0]
+set_location_assignment PIN_A9  -to ledr[1]
+set_location_assignment PIN_A10 -to ledr[2]
+set_location_assignment PIN_B10 -to ledr[3]
+set_location_assignment PIN_D13 -to ledr[4]
+set_location_assignment PIN_C13 -to ledr[5]
+set_location_assignment PIN_E14 -to ledr[6]
+set_location_assignment PIN_D14 -to ledr[7]
+set_location_assignment PIN_A11 -to ledr[8]
+set_location_assignment PIN_B11 -to ledr[9]
+
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
+set_instance_assignment -name IO_STANDARD "3.3 V SCHMITT TRIGGER" -to rst_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bclk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ws
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to mic_sd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ledr[*]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to mic_sd
+
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
