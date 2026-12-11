@@ -4,6 +4,7 @@
 #                       Icarus Verilog (12 or newer). Run from anywhere:
 #                           bash scripts/run_all_tests.sh          (all)
 #                           bash scripts/run_all_tests.sh quick    (skip the 1-3 min system tests)
+#                       Then runs scripts/run_audio_tests.sh (same quick option).
 #                       Testbenches run in parallel, one per CPU core (set JOBS=n
 #                       to change that, JOBS=1 to run them one by one).
 # Prints one PASS/FAIL line per testbench and a summary. Work files go to sim/.
@@ -24,6 +25,7 @@ R="$ROOT/rtl"
 IV="iverilog -g2005 -DSIMULATION -I $R"
 CDC="$R/async_fifo.v $R/sync_2ff.v $R/reset_sync.v"
 RX="$R/mii_rx.v $R/mac_rx.v"
+AUD="$R/audio/*.v"                       # audio blocks used by top.v (not board_tests/)
 TX="$R/udp_ip_tx.v $R/ip_checksum.v $R/mac_tx.v $R/crc32.v $R/error_injector.v $R/mii_tx.v $R/ip/tx_dcfifo.v $R/ip/ddr_clk_out.v"
 
 declare -a NAMES CMDS
@@ -54,11 +56,11 @@ add hmi_app_tests       "python3 -m unittest discover -s $ROOT/hmi/test"
 add script_tests        "python3 -m unittest discover -s $ROOT/scripts/test"
 if [ "${1:-}" != "quick" ]; then
 add tb_frame_buffer_rx   "$IV -o tb_frame_buffer_rx.vvp $ROOT/tb/tb_frame_buffer_rx.v $R/frame_buffer_rx.v $R/vga_timing.v $R/dpram_2clk.v $R/sync_2ff.v $R/reset_sync.v"
-add tb_top_loopback      "$IV -DSIM_FAST_LINES -o tb_top_loopback.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v"
-add tb_top_loopback_sdram "$IV -DSIM_LINE_CLKS=3000 -DTB_SDRAM -o tb_top_loopback_sdram.vvp $ROOT/tb/tb_top_loopback.v $ROOT/tb/sdram_model.v $R/*.v $R/ip/*.v"
+add tb_top_loopback      "$IV -DSIM_FAST_LINES -o tb_top_loopback.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v $AUD"
+add tb_top_loopback_sdram "$IV -DSIM_LINE_CLKS=3000 -DTB_SDRAM -o tb_top_loopback_sdram.vvp $ROOT/tb/tb_top_loopback.v $ROOT/tb/sdram_model.v $R/*.v $R/ip/*.v $AUD"
 # Overload: a line slot (1 250 clocks) shorter than one frame on the cable (1 258):
 # lines must be skipped (sender late), never sent with the wrong pixels.
-add tb_top_loopback_overload "$IV -DSIM_LINE_CLKS=1250 -o tb_top_loopback_overload.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v"
+add tb_top_loopback_overload "$IV -DSIM_LINE_CLKS=1250 -DTB_OVERLOAD -o tb_top_loopback_overload.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v $AUD"
 add tb_fb_stress         "$IV -o tb_fb_stress.vvp $ROOT/tb/tb_fb_stress.v $R/frame_buffer_rx.v $R/vga_timing.v $R/dpram_2clk.v $R/sync_2ff.v $R/reset_sync.v"
 fi
 
@@ -103,4 +105,7 @@ for i in "${!NAMES[@]}"; do
     done < <(cat "$n.result" 2>/dev/null || echo "$n: did not run -> FAIL")
 done
 echo "=== $pass passed, $fail failed ==="
-[ "$fail" -eq 0 ]
+
+echo "--- audio tests (scripts/run_audio_tests.sh) ---"
+bash "$ROOT/scripts/run_audio_tests.sh" "${1:-}"; aud=$?
+[ "$fail" -eq 0 ] && [ "$aud" -eq 0 ]

@@ -28,7 +28,8 @@ localparam [47:0] MAC_B         = 48'h02_00_00_00_00_02; // Board B MAC (SW[9]=1
 localparam [47:0] MAC_BROADCAST = 48'hFF_FF_FF_FF_FF_FF; // Ethernet broadcast ("all stations")
 localparam [31:0] IP_A          = 32'h0A_00_00_01;        // Board A IP: 10.0.0.1
 localparam [31:0] IP_B          = 32'h0A_00_00_02;        // Board B IP: 10.0.0.2
-localparam [15:0] UDP_PORT      = 16'd5000;               // Source & destination UDP port
+localparam [15:0] UDP_PORT      = 16'd5000;               // Source & destination UDP port: video
+localparam [15:0] UDP_PORT_AUDIO = 16'd5001;              // Source & destination UDP port: audio (docs/AUDIO_MERGE.md)
 
 // ---- Ethernet Framing Constants (Handbook Section 8.2) ----
 // On the wire (after 7B preamble 0x55 + 1B SFD 0xD5):

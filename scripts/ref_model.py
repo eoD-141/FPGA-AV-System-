@@ -36,6 +36,7 @@ MAC_B = 0x020000000002
 IP_A = 0x0A000001
 IP_B = 0x0A000002
 UDP_PORT = 5000
+UDP_PORT_AUDIO = 5001        # audio packets (docs/AUDIO_MERGE.md)
 H_PIXELS = 160
 V_LINES = 120
 PREAMBLE_LEN = 7
@@ -108,11 +109,12 @@ def build_ip_header(src_ip, dst_ip, ip_id):
 
 
 def build_data(pixels, frame_id, line, timestamp, ip_id,
-               src_mac=MAC_A, dst_mac=MAC_B, src_ip=IP_A, dst_ip=IP_B):
-    """Frame offsets 0..289 exactly as udp_ip_tx must send them."""
+               src_mac=MAC_A, dst_mac=MAC_B, src_ip=IP_A, dst_ip=IP_B, port=UDP_PORT):
+    """Frame offsets 0..289 exactly as udp_ip_tx must send them.
+    port = UDP_PORT_AUDIO for an audio packet (both UDP ports)."""
     eth = dst_mac.to_bytes(6, 'big') + src_mac.to_bytes(6, 'big') + struct.pack('>H', ETHERTYPE_IPV4)
     ip = build_ip_header(src_ip, dst_ip, ip_id)
-    udp = struct.pack('>HHHH', UDP_PORT, UDP_PORT, UDP_LEN, 0)
+    udp = struct.pack('>HHHH', port, port, UDP_LEN, 0)
     vid = struct.pack('>HHI', frame_id & 0xFFFF, line & 0xFFFF, timestamp & 0xFFFFFFFF)
     data = eth + ip + udp + vid + pack_pixels(pixels)
     assert len(data) == DATA_BYTES, len(data)
@@ -220,6 +222,25 @@ def cmd_vectors(a):
         wire_all += list(wire_frame(data))
     write_hex(os.path.join(d, 'tx_expect_data.hex'), data_all)
     write_hex(os.path.join(d, 'tx_expect_wire.hex'), wire_all)
+
+    # --- udp_ip_tx audio case: sent right after the lines above, so ip_id goes on.
+    # (is_audio, line, frame_id = audio sequence number for audio, timestamp).
+    # An audio packet is line 0 with UDP port 5001 in both ports; a video line
+    # after it must still use 5000.
+    # Own generator, so the vectors after this one are the same as before.
+    ra = random.Random(a.seed + 5001)
+    aud_lines = [(1, 0, 0x1234, ra.randrange(1 << 32)), (0, 42, 7, ra.randrange(1 << 32)),
+                 (1, 0, 0x1235, ra.randrange(1 << 32))]
+    aud_data = []
+    with open(os.path.join(d, 'tx_aud_lines.hex'), 'w') as f:
+        f.write(f'{len(aud_lines):04x}\n')
+        for aud, ln, fid, ts in aud_lines:
+            f.write(f'{aud:04x}\n{ln:04x}\n{fid:04x}\n{ts >> 16:04x}\n{ts & 0xFFFF:04x}\n')
+            px = pix[ln * H_PIXELS:(ln + 1) * H_PIXELS]
+            aud_data += list(build_data(px, fid, ln, ts, ip_id,
+                                        port=UDP_PORT_AUDIO if aud else UDP_PORT))
+            ip_id += 1
+    write_hex(os.path.join(d, 'tx_aud_expect_data.hex'), aud_data)
 
     # --- mac_tx short-frame test: 3 frames of 20, 59 and 60 data bytes -> padding ---
     with open(os.path.join(d, 'mac_short.hex'), 'w') as f:

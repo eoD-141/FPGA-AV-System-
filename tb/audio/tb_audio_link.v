@@ -1,15 +1,14 @@
 `timescale 1ns/1ps
 // Audio over the video team's real Ethernet/UDP link, two boards.
 //
-// Board A: mic model -> audio_tx -> link arbiter -> udp_ip_tx -> mac_tx ->
+// Board A: mic model -> audio_tx -> link_arbiter -> udp_ip_tx -> mac_tx ->
 //          mii_tx -> 6 jumper wires
-// Board B: mii_rx -> mac_rx -> udp_ip_rx -> port demux -> audio_rx -> DAC model
+// Board B: mii_rx -> mac_rx -> udp_ip_rx (audio outputs) -> audio_rx -> DAC model
 //
-// The link modules are this repository's own rtl/ files, unchanged.
-// Their final versions will choose UDP port 5001 for audio. Until then this
-// test tells audio and video apart by line number instead: audio is sent as
-// line 0 and the video stand-in uses lines 1..119. The arbiter and the demux
-// here are test models of what top.v will contain; they behave the same way.
+// The link modules are this repository's own rtl/ files, exactly as top.v
+// uses them: audio goes as UDP port 5001 through the real link_arbiter, and
+// udp_ip_rx hands port 5001 packets to audio_rx on its audio outputs. The
+// video stand-in uses every line 0..119, like line_scheduler.
 //
 // Video lines go out every 278 us (the real line_scheduler rate), so audio
 // shares the link with full video traffic. Board A's crystal is 100 ppm fast.
@@ -63,21 +62,21 @@ module tb_audio_link;
         .fifo_overflow(tx_overflow), .cnt_sent(cnt_sent)
     );
 
-    // ---- video stand-in: one line ready every 13,889 clocks, lines 1..119 ----
+    // ---- video stand-in: one line ready every 13,889 clocks, lines 0..119 ----
     reg  [13:0] v_tmr  = 0;
     reg         v_ready = 0;
-    reg  [6:0]  v_line = 7'd1;
+    reg  [6:0]  v_line = 7'd0;
     reg  [15:0] v_frame = 0;
     wire        v_taken;
     always @(posedge clk_a) begin
         if (rst_a) begin
-            v_tmr <= 0; v_ready <= 0; v_line <= 7'd1; v_frame <= 0;
+            v_tmr <= 0; v_ready <= 0; v_line <= 7'd0; v_frame <= 0;
         end else begin
             v_tmr <= (v_tmr == LINE_PERIOD_CLKS - 1) ? 14'd0 : v_tmr + 14'd1;
             if (v_tmr == LINE_PERIOD_CLKS - 1) v_ready <= 1'b1;
             if (v_taken) begin
                 v_ready <= 1'b0;
-                if (v_line == 7'd119) begin v_line <= 7'd1; v_frame <= v_frame + 16'd1; end
+                if (v_line == 7'd119) begin v_line <= 7'd0; v_frame <= v_frame + 16'd1; end
                 else                         v_line <= v_line + 7'd1;
             end
         end
@@ -85,35 +84,25 @@ module tb_audio_link;
     reg [11:0] v_pixel = 0;
     always @(posedge clk_a) v_pixel <= rd_addr[11:0] ^ 12'hA5A;
 
-    // ---- link arbiter model: video first, audio in the gaps ----
-    reg  offering = 0, off_aud = 0, cur_aud = 0;
-    wire line_taken;
-    always @(posedge clk_a) begin
-        if (rst_a) begin
-            offering <= 0; off_aud <= 0; cur_aud <= 0;
-        end else if (offering) begin
-            if (line_taken) begin offering <= 1'b0; cur_aud <= off_aud; end
-        end else if (v_ready) begin
-            offering <= 1'b1; off_aud <= 1'b0;
-        end else if (aud_ready) begin
-            offering <= 1'b1; off_aud <= 1'b1;
-        end
-    end
-    assign aud_taken = line_taken &  off_aud;
-    assign v_taken   = line_taken & ~off_aud;
-    wire [6:0]  t_line  = off_aud ? 7'd0    : v_line;
-    wire [15:0] t_frame = off_aud ? aud_seq : v_frame;
-    // read data follows the packet being sent (the take clock included)
-    wire        rd_is_aud = line_taken ? off_aud : cur_aud;
-    reg         rd_is_aud_d = 0;
-    always @(posedge clk_a) rd_is_aud_d <= rd_is_aud;
-    wire [11:0] t_pixel = rd_is_aud_d ? aud_rd_half : v_pixel;
+    // ---- link_arbiter: video first, audio in the gaps (as in top.v) ----
+    wire        line_taken, t_ready, t_is_aud;
+    wire [6:0]  t_line;
+    wire [15:0] t_frame;
+    wire [11:0] t_pixel;
+    link_arbiter u_arb (
+        .clk(clk_a), .rst(rst_a),
+        .vid_ready(v_ready), .vid_line_num(v_line), .vid_frame_id(v_frame), .vid_taken(v_taken),
+        .aud_ready(aud_ready), .aud_seq(aud_seq), .aud_taken(aud_taken),
+        .line_ready(t_ready), .line_num(t_line), .frame_id(t_frame), .is_audio(t_is_aud),
+        .line_taken(line_taken),
+        .vid_rd_pixel(v_pixel), .aud_rd_half(aud_rd_half), .rd_pixel(t_pixel));
+    wire off_aud = u_arb.off_aud;            // for the wire-fault bookkeeping below
 
-    // ---- video team's sending chain (unchanged) ----
+    // ---- video team's sending chain ----
     wire [7:0] u_d, m_d;
     wire       u_v, u_s, u_e, u_r, m_v, m_s, m_e, m_r;
     udp_ip_tx u_udp_tx (
-        .clk(clk_a), .rst(rst_a), .line_ready(offering), .line_num(t_line), .frame_id(t_frame),
+        .clk(clk_a), .rst(rst_a), .line_ready(t_ready), .line_num(t_line), .frame_id(t_frame), .is_audio(t_is_aud),
         .line_taken(line_taken), .rd_addr(rd_addr), .rd_line(rd_line), .rd_pixel(t_pixel),
         .timestamp(ts_a), .my_mac(MAC_A), .dest_mac(MAC_B), .my_ip(IP_A), .dest_ip(IP_B),
         .out_data(u_d), .out_valid(u_v), .out_sop(u_s), .out_eop(u_e), .out_ready(u_r));
@@ -197,6 +186,10 @@ module tb_audio_link;
         .link_up(link_up));
 
     wire        wr_en, frame_commit, frame_ok, ip_err, udp_drop, line_missing, lat_v;
+    wire        aud_wr_en;
+    wire [7:0]  aud_wr_idx;
+    wire [11:0] aud_wr_half;
+    wire [15:0] aud_rx_seq;
     wire [14:0] wr_addr;
     wire [11:0] wr_pixel;
     wire [31:0] latency;
@@ -205,21 +198,17 @@ module tb_audio_link;
         .in_data(rx_data), .in_valid(rx_valid), .in_sop(rx_sop), .in_eop(rx_eop), .frame_good(frame_good),
         .my_ip(IP_B), .timestamp(ts_b),
         .wr_en(wr_en), .wr_addr(wr_addr), .wr_pixel(wr_pixel), .frame_commit(frame_commit),
+        .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx), .aud_wr_half(aud_wr_half), .aud_seq(aud_rx_seq),
         .frame_ok(frame_ok), .ip_err(ip_err), .udp_drop(udp_drop), .line_missing(line_missing),
         .latency(latency), .latency_valid(lat_v));
-
-    // ---- port demux model: audio writes go to audio_rx ----
-    // aud_seq is udp_ip_rx's frame ID of the packet being written; the final
-    // udp_ip_rx will output it as a port.
-    wire aud_wr_en = wr_en && (wr_addr < 15'd160);
 
     wire dac_bck, dac_lck, dac_din, playing, rx_error;
     wire [15:0] cnt_good, cnt_lost, cnt_filled, underruns;
     wire [10:0] level;
     audio_rx u_arx (
         .clk(clk_b), .rst(rst_b),
-        .aud_wr_en(aud_wr_en), .aud_wr_idx(wr_addr[7:0]), .aud_wr_half(wr_pixel),
-        .aud_seq(u_udp_rx.cur_frame),
+        .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx), .aud_wr_half(aud_wr_half),
+        .aud_seq(aud_rx_seq),
         .dac_bck(dac_bck), .dac_lck(dac_lck), .dac_din(dac_din),
         .playing(playing), .error(rx_error),
         .cnt_good(cnt_good), .cnt_lost(cnt_lost), .cnt_filled(cnt_filled),
@@ -322,10 +311,12 @@ module tb_audio_link;
     end
 
     // ---------------- link counters ----------------
-    integer n_fcs = 0, n_vid_ok = 0;
+    integer n_fcs = 0, n_vid_ok = 0, n_udp_drop = 0, n_ip_err = 0;
     always @(posedge clk_b) begin
         if (ev_fcs) n_fcs = n_fcs + 1;
-        if (frame_ok && !(u_udp_rx.cp_line == 7'd0)) n_vid_ok = n_vid_ok + 1;
+        if (udp_drop) n_udp_drop = n_udp_drop + 1;
+        if (ip_err)   n_ip_err   = n_ip_err + 1;
+        if (frame_ok) n_vid_ok = n_vid_ok + 1;          // audio packets do not pulse frame_ok
     end
 
     // ---------------- run and verdict ----------------
@@ -353,6 +344,8 @@ module tb_audio_link;
         if (tx_overflow)                  begin errors = errors + 1; $display("ERROR: mic FIFO overflowed"); end
         if (!playing)                     begin errors = errors + 1; $display("ERROR: not playing at the end"); end
         if (n_vid_ok < 900)               begin errors = errors + 1; $display("ERROR: video lines missing"); end
+        if (n_udp_drop != 0 || n_ip_err != 0)
+                                          begin errors = errors + 1; $display("ERROR: %0d UDP drops, %0d IP errors (port 5001 refused?)", n_udp_drop, n_ip_err); end
         if (SCENARIO == 0) begin
             if (cnt_lost != 0 || fill_pkts != 0 || n_back != 0 || n_fcs != 0)
                 begin errors = errors + 1; $display("ERROR: losses on clean wires"); end

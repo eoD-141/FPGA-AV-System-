@@ -133,6 +133,11 @@ clock, and neither needs anything from `project_params.vh`.
 
 Each task says what "done" means.
 
+> **Status:** tasks 1 to 7 are done (`rtl/link_arbiter.v`, `udp_ip_tx`,
+> `udp_ip_rx`, `top.v`, the two `.qsf` files, `constraints/top.sdc`, and the
+> tests named in each task). Task 8 (optional HMI probe word) and task 9
+> (Quartus compile and resource figures) are still open.
+
 1. **`project_params.vh`**: add `localparam [15:0] UDP_PORT_AUDIO = 16'd5001;`.
 
 2. **`udp_ip_tx`**: add input `is_audio`, latched with the other line fields

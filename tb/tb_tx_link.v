@@ -42,7 +42,7 @@ module tb_tx_link;
     wire a_v, a_s, a_e, a_r, b_v, b_s, b_e, b_r, c_v, c_s, c_e, c_r, tx_active;
 
     udp_ip_tx u_udp (.clk(clk), .rst(rst), .line_ready(line_ready), .line_num(line_num), .frame_id(frame_id),
-        .line_taken(line_taken), .rd_addr(rd_addr), .rd_pixel(rd_pixel), .timestamp(timestamp),
+        .is_audio(1'b0), .line_taken(line_taken), .rd_addr(rd_addr), .rd_pixel(rd_pixel), .timestamp(timestamp),
         .my_mac(48'h020000000001), .dest_mac(48'h020000000002), .my_ip(32'h0A000001), .dest_ip(32'h0A000002),
         .out_data(a_d), .out_valid(a_v), .out_sop(a_s), .out_eop(a_e), .out_ready(a_r));
     mac_tx u_mac (.clk(clk), .rst(rst), .in_data(a_d), .in_valid(a_v), .in_sop(a_s), .in_eop(a_e), .in_ready(a_r),
