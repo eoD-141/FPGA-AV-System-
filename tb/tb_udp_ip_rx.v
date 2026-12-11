@@ -8,6 +8,15 @@
 //           ip_err; destination IP, UDP port, UDP length -> udp_drop;
 //           short frame (200 bytes) -> ip_err; frame_good = 0 -> dropped
 //           silently (mac_rx counts it).
+//   Part 3: audio (UDP port 5001). A good frame turned into an audio packet
+//           (both ports 5001, frame_id = sequence 0x1234) gives its 160
+//           halves only on aud_wr_en/aud_wr_idx/aud_wr_half, in order, with
+//           aud_seq = 0x1234 held; no frame buffer write, no frame_ok,
+//           frame_commit, line_missing or latency_valid. An audio packet with
+//           a line number of 200 is still taken (line not checked for audio).
+//           An audio packet with a bad IP checksum, or on port 5002, is
+//           dropped. The next video line follows on from the one before the
+//           audio, with no frame_commit or line_missing.
 //   Bytes arrive one every 4 clocks, as from mii_rx.
 // ============================================================================
 `timescale 1ns/1ps
@@ -25,10 +34,15 @@ module tb_udp_ip_rx;
     wire [14:0] wr_addr;
     wire [11:0] wr_pixel;
     wire [31:0] latency;
+    wire        aud_wr_en;
+    wire [7:0]  aud_wr_idx;
+    wire [11:0] aud_wr_half;
+    wire [15:0] aud_seq;
 
     udp_ip_rx dut (.clk(clk), .rst(rst), .in_data(in_data), .in_valid(in_valid), .in_sop(in_sop),
         .in_eop(in_eop), .frame_good(frame_good), .my_ip(my_ip), .timestamp(timestamp),
         .wr_en(wr_en), .wr_addr(wr_addr), .wr_pixel(wr_pixel), .frame_commit(frame_commit),
+        .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx), .aud_wr_half(aud_wr_half), .aud_seq(aud_seq),
         .frame_ok(frame_ok), .ip_err(ip_err), .udp_drop(udp_drop), .line_missing(line_missing),
         .latency(latency), .latency_valid(latency_valid));
 
@@ -40,6 +54,16 @@ module tb_udp_ip_rx;
     integer n_wr = 0, n_ok = 0, n_commit = 0, n_ip = 0, n_udp = 0, n_miss = 0, n_lat = 0;
     integer first_wr_frame4 = -1, commit_time = -1;
     integer errors = 0, i, j;
+    integer n_aud = 0, aud_bad = 0;
+    reg [15:0] aud_exp_seq = 16'h0000;
+    reg [11:0] aud_exp [0:159];
+    always @(posedge clk) if (aud_wr_en) begin
+        if (aud_wr_idx !== n_aud % 160 || aud_wr_half !== aud_exp[n_aud % 160] || aud_seq !== aud_exp_seq) begin
+            aud_bad = aud_bad + 1;
+            if (aud_bad < 5) $display("ERROR audio write %0d: idx %0d half %h seq %h", n_aud, aud_wr_idx, aud_wr_half, aud_seq);
+        end
+        n_aud = n_aud + 1;
+    end
 
     always @(posedge clk) begin
         if (wr_en) begin
@@ -118,7 +142,7 @@ module tb_udp_ip_rx;
         load(0); f[17] = f[17] + 1;             expect_drop("IP length", 1, 0);
         load(0); f[23] = 8'd6;                  expect_drop("protocol", 1, 0);
         load(0); my_ip = 32'h0A000001;          expect_drop("destination IP", 0, 1); my_ip = 32'h0A000002;
-        load(0); f[37] = f[37] ^ 8'h01;         expect_drop("UDP port", 0, 1);
+        load(0); f[37] = f[37] ^ 8'h02;         expect_drop("UDP port", 0, 1);   // 5002 (5001 is audio now)
         load(0); f[39] = f[39] + 1;             expect_drop("UDP length", 0, 1);
         load(0);
         begin : short_frame
@@ -138,6 +162,51 @@ module tb_udp_ip_rx;
         end
         // A good frame still works afterwards
         load(1); begin : after integer o0; o0 = n_ok; send(290, 1); if (n_ok != o0 + 1) begin errors = errors + 1; $display("ERROR good frame after errors not committed"); end end
+        if (n_aud != 0) begin errors = errors + 1; $display("ERROR: audio writes from video frames"); end
+
+        // ---- Part 3: audio on port 5001 ----
+        // load(1) was line 6 of frame 3; its pixels are the audio halves.
+        for (j = 0; j < 160; j = j + 1) aud_exp[j] = pixels[160 + j];
+        begin : audio
+            integer w0, o0, c0, m0, l0, i0, u0;
+            repeat (300) @(posedge clk);          // the last copy is finished
+            w0 = n_wr; o0 = n_ok; c0 = n_commit; m0 = n_miss; l0 = n_lat;
+            load(1); f[35] = 8'h89; f[37] = 8'h89; f[42] = 8'h12; f[43] = 8'h34;
+            aud_exp_seq = 16'h1234;
+            send(290, 1); repeat (300) @(posedge clk);
+            if (n_aud != 160 || aud_bad != 0 || n_wr != w0 || n_ok != o0 || n_commit != c0 || n_miss != m0 || n_lat != l0) begin
+                errors = errors + 1;
+                $display("ERROR audio packet: audio writes %0d (bad %0d), fb writes %0d, ok %0d, commit %0d, missing %0d, lat %0d",
+                         n_aud, aud_bad, n_wr - w0, n_ok - o0, n_commit - c0, n_miss - m0, n_lat - l0);
+            end else $display("  ok  audio packet: 160 halves to the audio outputs only, aud_seq = %h", aud_seq);
+
+            load(1); f[35] = 8'h89; f[37] = 8'h89; f[42] = 8'h12; f[43] = 8'h35; f[45] = 8'd200;
+            aud_exp_seq = 16'h1235;
+            send(290, 1); repeat (300) @(posedge clk);
+            if (n_aud != 320 || aud_bad != 0) begin errors = errors + 1; $display("ERROR audio packet with line 200 not taken"); end
+            else $display("  ok  audio packet with line number 200 taken");
+
+            i0 = n_ip; u0 = n_udp;
+            load(1); f[35] = 8'h89; f[37] = 8'h89; f[25] = f[25] ^ 8'h01;
+            send(290, 1);
+            if (n_aud != 320 || n_ip != i0 + 1) begin errors = errors + 1; $display("ERROR audio packet with bad IP checksum not dropped"); end
+            else $display("  ok  audio packet with bad IP checksum dropped and counted");
+            load(1); f[35] = 8'h8A; f[37] = 8'h8A;
+            send(290, 1);
+            if (n_aud != 320 || n_udp != u0 + 1) begin errors = errors + 1; $display("ERROR port 5002 not dropped"); end
+            else $display("  ok  port 5002 dropped and counted");
+
+            // Next video line: line 7 of frame 3 follows line 6 of frame 3
+            o0 = n_ok; c0 = n_commit; m0 = n_miss;
+            load(2); send(290, 1);
+            repeat (300) @(posedge clk);
+            if (n_ok != o0 + 1 || n_commit != c0 || n_miss != m0) begin
+                errors = errors + 1;
+                $display("ERROR video after audio: ok %0d commit %0d missing %0d", n_ok - o0, n_commit - c0, n_miss - m0);
+            end else $display("  ok  video bookkeeping not disturbed by audio");
+            for (j = 0; j < 160; j = j + 1)
+                if (fb[lines[4]*160 + j] !== pixels[2*160 + j]) begin errors = errors + 1; j = 160; $display("ERROR video line after audio wrong"); end
+        end
 
         $display("tb_udp_ip_rx: errors=%0d -> %s", errors, errors ? "FAIL" : "PASS");
         $finish;

@@ -83,3 +83,8 @@ if {$sdram_used} {
 set_false_path -from [get_ports {KEY[*] SW[*]}]
 set_false_path -to   [get_ports {LEDR[*] HEX0[*] HEX1[*] HEX2[*] HEX3[*] HEX4[*] HEX5[*]}]
 set_false_path -to   [get_ports {VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS}]
+# Audio pins (docs/AUDIO_MERGE.md): I2S at about 3 MHz from clk_sys registers.
+# The mic data (GPIO[30]) is synchronised inside i2s_rx; the I2S clocks and
+# data go out together from registers, with periods hundreds of ns long.
+set_false_path -from [get_ports {GPIO[30]}]
+set_false_path -to   [get_ports {GPIO[26] GPIO[27] GPIO[28] GPIO[29] GPIO[31]}]

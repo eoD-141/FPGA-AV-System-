@@ -46,6 +46,18 @@ set_global_assignment -name VERILOG_FILE ../rtl/mii_tx.v
 set_global_assignment -name VERILOG_FILE ../rtl/mii_rx.v
 set_global_assignment -name VERILOG_FILE ../rtl/mac_rx.v
 set_global_assignment -name VERILOG_FILE ../rtl/udp_ip_rx.v
+# Audio (docs/AUDIO_MERGE.md): link arbiter and the audio blocks (not rtl/audio/board_tests)
+set_global_assignment -name VERILOG_FILE ../rtl/link_arbiter.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/sync_fifo.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/i2s_clkgen.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/i2s_rx.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/audio_pkt_source.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/audio_tx.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/audio_pkt_sink.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/rx_playback.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/i2s_clkgen_nco.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/i2s_tx.v
+set_global_assignment -name VERILOG_FILE ../rtl/audio/audio_rx.v
 set_global_assignment -name VERILOG_FILE ../rtl/vga_timing.v
 set_global_assignment -name VERILOG_FILE ../rtl/frame_buffer_rx.v
 set_global_assignment -name VERILOG_FILE ../rtl/frame_buffer_sdram.v
@@ -280,6 +292,8 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO[27]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO[28]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO[29]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO[30]
+# Mic SD (audio): an unplugged mic then reads as near silence
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to GPIO[30]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO[31]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO[32]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO[33]

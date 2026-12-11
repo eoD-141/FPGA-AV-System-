@@ -3,16 +3,23 @@
 //            (Omar/Eyad; Figure 1 and handbook Section 8.6.)
 //
 // Sending path (every board):
-//   line_scheduler -> udp_ip_tx <-> video_source
-//                  -> mac_tx -> error_injector -> mii_tx -> GPIO[0..5]
+//   line_scheduler -+-> link_arbiter -> udp_ip_tx <-> video_source / audio_tx
+//   audio_tx -------+   -> mac_tx -> error_injector -> mii_tx -> GPIO[0..5]
 // Receiving path (every board):
 //   GPIO[20..25] -> mii_rx -> mac_rx -> udp_ip_rx -> frame_buffer_rx -> VGA
+//                                                 -> audio_rx -> DAC
+// Audio (docs/AUDIO_MERGE.md): same MAC and IP, UDP port 5000 = video,
+//   5001 = audio. audio_tx (mic on GPIO[26,28,30]) and audio_rx (DAC on
+//   GPIO[27,29,31]) are on both boards; each board has the mic or the DAC
+//   plugged in. Both run on clk_sys / rst_sys.
 // Monitoring: perf_monitor (timestamp, throughput, latency), stats_display.
 // PC dashboard (HMI): hmi_jtag (In-System Sources and Probes over the
 //   USB-Blaster) + hmi_status; the PC side is in hmi/ (hmi/README.md).
 //
 // LEDs: 0 link up, 1 sending, 2 receiving, 3 any error, 4 link clock present,
-//   5 line missing, 6 sender late, 7 receive FIFO overflow, 9-8 = SW3-2.
+//   5 line missing, 6 sender late, 7 receive FIFO overflow,
+//   8 audio playing, 9 audio error (lost packet, buffer ran dry or
+//   overflowed, or mic samples lost).
 // Controls
 //   KEY0   reset                          KEY1   clear the counters
 //   SW1-0  video source (bars, gradient, square, image)
@@ -84,6 +91,7 @@ module top #(
     // ------------------------------------------------------------------------
     wire [23:0]  hmi_src;
     wire [479:0] hmi_probe;
+    wire [9:0]   led_stats;                 // stats_display's LEDs; 9-8 replaced by audio
     wire [9:0]   hmi_sw_val  = hmi_src[9:0];
     wire [9:0]   hmi_sw_mask = hmi_src[19:10];
     wire         hmi_clear   = hmi_src[20];
@@ -148,6 +156,7 @@ module top #(
     wire        line_ready, line_taken, new_frame;
     wire [6:0]  line_num;
     wire [15:0] frame_id;
+    wire        vid_taken;                   // line_taken for a video line (to line_scheduler)
 
     perf_monitor u_perf (
         .clk(clk_sys), .rst(rst_sys), .rx_byte(ev_byte), .latency(latency), .latency_valid(latency_valid),
@@ -162,11 +171,11 @@ module top #(
         .rx_overflow(fifo_overflow | fb_overflow),
         .tput_bcd(tput_bcd), .lat_bcd(lat_bcd),
         .disp_sel(disp_sel), .clear(clear_n),
-        .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5), .LEDR(LEDR));
+        .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5), .LEDR(led_stats));
 
     hmi_status #(.SDRAM_MODE(SDRAM_MODE)) u_hmi (
         .clk(clk_sys), .rst(rst_sys), .clear_n(clear_n), .snap_async(hmi_snap),
-        .line_sent(line_taken), .frame_ok(frame_ok), .fcs_err(ev_fcs), .mac_drop(ev_mac),
+        .line_sent(vid_taken), .frame_ok(frame_ok), .fcs_err(ev_fcs), .mac_drop(ev_mac),
         .size_err(ev_size), .rx_err(ev_rx), .ip_err(ip_err), .udp_drop(udp_drop),
         .line_missing(line_missing), .tx_late(late), .fb_overflow(fb_overflow), .rx_fifo_sticky(fifo_overflow),
         .link_up(link_up), .link_clk_ok(link_clk_ok), .pll_locked(pll_locked), .frame_id(frame_id),
@@ -179,21 +188,44 @@ module top #(
     // ------------------------------------------------------------------------
     // (line_ready, line_taken, new_frame, line_num, frame_id: declared above)
     line_scheduler u_sched (
-        .clk_sys(clk_sys), .rst(rst_sys), .line_taken(line_taken), .line_ready(line_ready),
+        .clk_sys(clk_sys), .rst(rst_sys), .line_taken(vid_taken), .line_ready(line_ready),
         .line_num(line_num), .frame_id(frame_id), .new_frame(new_frame), .late(late));
 
     wire [14:0] rd_addr;
-    wire [11:0] rd_pixel;
+    wire [11:0] vid_rd_pixel, rd_pixel;
     wire [6:0]  rd_line;                     // line of rd_addr (from udp_ip_tx, not line_scheduler)
     video_source #(.HAS_IMAGE(1)) u_src (
         .clk(clk_sys), .rst(rst_sys), .src_sel(src_sel), .new_frame(new_frame),
-        .line_num(rd_line), .rd_addr(rd_addr), .rd_pixel(rd_pixel));
+        .line_num(rd_line), .rd_addr(rd_addr), .rd_pixel(vid_rd_pixel));
+
+    // ---- Audio, sending side (mic on GPIO[26], [28], [30]) ----
+    wire        aud_ready, aud_taken, aud_tx_ovf;
+    wire [15:0] aud_seq, aud_sent;
+    wire [11:0] aud_rd_half;
+    audio_tx u_audio_tx (.clk(clk_sys), .rst(rst_sys),
+        .mic_sck(GPIO[26]), .mic_ws(GPIO[28]), .mic_sd(GPIO[30]),
+        .aud_ready(aud_ready), .aud_seq(aud_seq), .aud_taken(aud_taken),
+        .aud_rd_addr(rd_addr[7:0]), .aud_rd_half(aud_rd_half),
+        .fifo_overflow(aud_tx_ovf), .cnt_sent(aud_sent));
+
+    // ---- Video first, audio in the gaps ----
+    wire        tx_line_ready, tx_is_audio;
+    wire [6:0]  tx_line_num;
+    wire [15:0] tx_frame_id;
+    link_arbiter u_arb (
+        .clk(clk_sys), .rst(rst_sys),
+        .vid_ready(line_ready), .vid_line_num(line_num), .vid_frame_id(frame_id), .vid_taken(vid_taken),
+        .aud_ready(aud_ready), .aud_seq(aud_seq), .aud_taken(aud_taken),
+        .line_ready(tx_line_ready), .line_num(tx_line_num), .frame_id(tx_frame_id), .is_audio(tx_is_audio),
+        .line_taken(line_taken),
+        .vid_rd_pixel(vid_rd_pixel), .aud_rd_half(aud_rd_half), .rd_pixel(rd_pixel));
 
     wire [7:0] u_d, m_d, e_d;
     wire       u_v, u_s, u_e, u_r, m_v, m_s, m_e, m_r, e_v, e_s, e_e, e_r;
 
     udp_ip_tx u_udp_tx (
-        .clk(clk_sys), .rst(rst_sys), .line_ready(line_ready), .line_num(line_num), .frame_id(frame_id),
+        .clk(clk_sys), .rst(rst_sys), .line_ready(tx_line_ready), .line_num(tx_line_num), .frame_id(tx_frame_id),
+        .is_audio(tx_is_audio),
         .line_taken(line_taken), .rd_addr(rd_addr), .rd_line(rd_line), .rd_pixel(rd_pixel), .timestamp(timestamp),
         .my_mac(my_mac), .dest_mac(dest_mac), .my_ip(my_ip), .dest_ip(dest_ip),
         .out_data(u_d), .out_valid(u_v), .out_sop(u_s), .out_eop(u_e), .out_ready(u_r));
@@ -221,7 +253,9 @@ module top #(
     assign GPIO[5:2]   = eth_txd;
     assign GPIO[19:6]  = {14{1'bz}};
     assign GPIO[25:20] = {6{1'bz}};            // receive pins: inputs only
-    assign GPIO[35:26] = {10{1'bz}};
+    // GPIO[31:26] are the audio pins (mic SCK/WS out, SD in; DAC BCK/LCK/DIN
+    // out), connected to audio_tx and audio_rx.
+    assign GPIO[35:32] = {4{1'bz}};
 
     // ------------------------------------------------------------------------
     // Receiving path
@@ -244,6 +278,10 @@ module top #(
         .link_up(link_up));
 
     wire        fb_wr_en, frame_commit;
+    wire        aud_wr_en;
+    wire [7:0]  aud_wr_idx;
+    wire [11:0] aud_wr_half;
+    wire [15:0] aud_rx_seq;
     wire [14:0] fb_wr_addr;
     wire [11:0] fb_wr_pixel;
     udp_ip_rx u_udp_rx (
@@ -252,7 +290,22 @@ module top #(
         .my_ip(my_ip), .timestamp(timestamp),
         .wr_en(fb_wr_en), .wr_addr(fb_wr_addr), .wr_pixel(fb_wr_pixel), .frame_commit(frame_commit),
         .frame_ok(frame_ok), .ip_err(ip_err), .udp_drop(udp_drop), .line_missing(line_missing),
+        .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx), .aud_wr_half(aud_wr_half), .aud_seq(aud_rx_seq),
         .latency(latency), .latency_valid(latency_valid));
+
+    // ---- Audio, receiving side (DAC on GPIO[27], [29], [31]) ----
+    wire        aud_playing, aud_error;
+    wire [15:0] aud_good, aud_lost, aud_filled, aud_underruns;
+    wire [10:0] aud_level;
+    audio_rx u_audio_rx (.clk(clk_sys), .rst(rst_sys),
+        .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx),
+        .aud_wr_half(aud_wr_half), .aud_seq(aud_rx_seq),
+        .dac_bck(GPIO[27]), .dac_lck(GPIO[29]), .dac_din(GPIO[31]),
+        .playing(aud_playing), .error(aud_error),
+        .cnt_good(aud_good), .cnt_lost(aud_lost), .cnt_filled(aud_filled),
+        .underruns(aud_underruns), .level(aud_level));
+
+    assign LEDR = {aud_error | aud_tx_ovf, aud_playing, led_stats[7:0]};
 
     // ------------------------------------------------------------------------
     // Display

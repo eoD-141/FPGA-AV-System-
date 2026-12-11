@@ -3,8 +3,8 @@
 #     bash scripts/run_audio_tests.sh          # all tests
 #     bash scripts/run_audio_tests.sh quick    # skips tb_audio_link (about 4 min per scenario)
 # Each test prints one PASS or FAIL line. tb_audio_link needs the video
-# link modules in rtl/ (udp_ip_tx.v ... udp_ip_rx.v); it is skipped until
-# they are there.
+# link modules in rtl/ (udp_ip_tx.v ... udp_ip_rx.v, link_arbiter.v).
+# scripts/run_all_tests.sh runs this script after the video tests.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/sim/audio"; mkdir -p "$OUT"; cd "$OUT"
@@ -38,7 +38,7 @@ elif [ ! -f "$R/udp_ip_tx.v" ]; then
     echo "tb_audio_link: skipped (the video link modules are not in rtl/ yet)"
 else
     LINK="$R/reset_sync.v $R/sync_2ff.v $R/async_fifo.v $R/udp_ip_tx.v $R/ip_checksum.v $R/mac_tx.v \
-          $R/crc32.v $R/mii_tx.v $R/ip/tx_dcfifo.v $R/ip/ddr_clk_out.v $R/mii_rx.v $R/mac_rx.v $R/udp_ip_rx.v"
+          $R/crc32.v $R/mii_tx.v $R/ip/tx_dcfifo.v $R/ip/ddr_clk_out.v $R/mii_rx.v $R/mac_rx.v $R/udp_ip_rx.v $R/link_arbiter.v"
     for s in 0 1; do
         run tb_audio_link_$s "$IV -DSIMULATION -I $R -o tb_audio_link_$s.vvp -Ptb_audio_link.SCENARIO=$s $T/tb_audio_link.v $AUDIO $LINK"
     done

@@ -13,8 +13,10 @@
 //     (1..60 nibbles). Every mac_rx outcome (G F M S R) and every udp_ip_rx
 //     outcome (OK IP UDP, with frame_commit, line_missing and the line number)
 //     must come out in exactly the predicted order, and the 160 pixels written
-//     for each accepted line must match the frame. No byte may be lost in the
-//     mii_rx FIFO.
+//     for each accepted line must match the frame. Good audio packets (UDP
+//     port 5001) are mixed in: each must come out on the audio outputs
+//     (outcome A, its sequence number on aud_seq, its 160 halves in order)
+//     and nothing else. No byte may be lost in the mii_rx FIFO.
 //   Part 2 (reset mid-frame). 20 times: start a good frame, reset everything at
 //     a random point inside it, then send 3 good frames: all 3 must be accepted.
 //   Part 3 (reset while the link clock is stopped). The other board is switched
@@ -76,16 +78,22 @@ module tb_rx_stress;
     wire [14:0] wr_addr;
     wire [11:0] wr_pixel;
     wire [31:0] latency;
+    wire        aud_wr_en;
+    wire [7:0]  aud_wr_idx;
+    wire [11:0] aud_wr_half;
+    wire [15:0] aud_seq;
     udp_ip_rx u_udp_rx (
         .clk(clk), .rst(rst), .in_data(od), .in_valid(ov), .in_sop(osop), .in_eop(oeop),
         .frame_good(good), .my_ip(32'h0A_00_00_02), .timestamp(32'd0),
         .wr_en(wr_en), .wr_addr(wr_addr), .wr_pixel(wr_pixel), .frame_commit(frame_commit),
+        .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx), .aud_wr_half(aud_wr_half), .aud_seq(aud_seq),
         .frame_ok(frame_ok), .ip_err(ip_err), .udp_drop(udp_drop), .line_missing(line_missing),
         .latency(latency), .latency_valid(latency_valid));
 
     // ---- Expected results ----
     reg [7:0]  mac_exp [0:MAX_EXP-1];            // 'G' 'F' 'M' 'S' 'R'
-    reg [7:0]  udp_kind[0:MAX_EXP-1];            // 'O' 'I' 'U'
+    reg [7:0]  udp_kind[0:MAX_EXP-1];            // 'O' 'A' 'I' 'U'
+    reg [15:0] udp_seq [0:MAX_EXP-1];            // audio sequence number ('A')
     reg        udp_cm  [0:MAX_EXP-1];
     reg        udp_ms  [0:MAX_EXP-1];
     reg [6:0]  udp_ln  [0:MAX_EXP-1];
@@ -100,6 +108,7 @@ module tb_rx_stress;
     integer cnt_g = 0, cnt_f = 0, cnt_m = 0, cnt_s = 0, cnt_r = 0;
     integer cnt_bytes = 0;                       // Bytes leaving the mii_rx FIFO
     integer cnt_ok = 0, cnt_ip = 0, cnt_udp = 0, cnt_commit = 0, cnt_miss = 0, cnt_wr = 0;
+    integer cnt_aud = 0, cnt_aud_wr = 0, aud_left = 0, aud_n = 0;
 
     task mac_event(input [7:0] e);
         begin
@@ -124,7 +133,8 @@ module tb_rx_stress;
                     errors = errors + 1;
                     if (errors < 20) $display("  ERROR: extra udp_ip_rx event %s at %0t", e, $time);
                 end else if (udp_kind[udp_i] != e ||
-                             (e == "O" && (udp_cm[udp_i] != cm || udp_ms[udp_i] != ms))) begin
+                             (e == "O" && (udp_cm[udp_i] != cm || udp_ms[udp_i] != ms)) ||
+                             (e == "A" && udp_seq[udp_i] !== aud_seq)) begin
                     errors = errors + 1;
                     if (errors < 20) $display("  ERROR: udp_ip_rx event #%0d is %s c%0d m%0d, model says %s c%0d m%0d (%0t)",
                                               udp_i, e, cm, ms, udp_kind[udp_i], udp_cm[udp_i], udp_ms[udp_i], $time);
@@ -133,6 +143,10 @@ module tb_rx_stress;
                     px_left = H_PIXELS;
                     px_line = (udp_i < n_udp) ? udp_ln[udp_i] : 0;
                     px_n    = 0;
+                end
+                if (e == "A") begin
+                    aud_left = H_PIXELS;
+                    aud_n    = 0;
                 end
                 udp_i = udp_i + 1;
             end
@@ -156,6 +170,24 @@ module tb_rx_stress;
         end
         if (ip_err)   begin cnt_ip  = cnt_ip  + 1; udp_event("I", 1'b0, 1'b0); end
         if (udp_drop) begin cnt_udp = cnt_udp + 1; udp_event("U", 1'b0, 1'b0); end
+        // Audio: no event pulse; the first half of a copy (index 0) marks the outcome
+        if (aud_wr_en) begin
+            cnt_aud_wr = cnt_aud_wr + 1;
+            if (aud_wr_idx == 8'd0) begin cnt_aud = cnt_aud + 1; udp_event("A", 1'b0, 1'b0); end
+            if (checking) begin
+                if (aud_left == 0) begin
+                    errors = errors + 1;
+                    if (errors < 20) $display("  ERROR: audio write without an accepted audio packet at %0t", $time);
+                end else begin
+                    if (aud_wr_idx !== aud_n || aud_wr_half !== pix_exp[pix_i]) begin
+                        errors = errors + 1;
+                        if (errors < 20) $display("  ERROR: audio write idx %0d half %h, expected idx %0d half %h (%0t)",
+                                                  aud_wr_idx, aud_wr_half, aud_n, pix_exp[pix_i], $time);
+                    end
+                    aud_n = aud_n + 1; aud_left = aud_left - 1; pix_i = pix_i + 1;
+                end
+            end
+        end
         if (wr_en) begin
             cnt_wr = cnt_wr + 1;
             if (checking) begin
@@ -237,10 +269,15 @@ module tb_rx_stress;
         rc = $fscanf(mfd, "%d\n", n_udp);
         for (i = 0; i < n_udp; i = i + 1) begin
             rc = $fscanf(mfd, "%s", word);
-            udp_kind[i] = (word[15:0] == "OK") ? "O" : (word[15:0] == "IP") ? "I" : "U";
+            udp_kind[i] = (word[15:0] == "OK") ? "O" : (word[15:0] == "IP") ? "I" :
+                          (word[23:0] == "AUD") ? "A" : "U";
             if (udp_kind[i] == "O") begin
                 rc = $fscanf(mfd, "%d %d %d", a1, a2, a3);
                 udp_cm[i] = a1; udp_ms[i] = a2; udp_ln[i] = a3;
+            end
+            if (udp_kind[i] == "A") begin
+                rc = $fscanf(mfd, "%d", a1);
+                udp_seq[i] = a1;
             end
             c = $fgetc(mfd);
         end
@@ -275,9 +312,11 @@ module tb_rx_stress;
         if (mac_i != n_mac) begin errors = errors + 1; $display("  ERROR: %0d mac_rx outcomes, model %0d", mac_i, n_mac); end
         if (udp_i != n_udp) begin errors = errors + 1; $display("  ERROR: %0d udp_ip_rx outcomes, model %0d", udp_i, n_udp); end
         if (px_left != 0)   begin errors = errors + 1; $display("  ERROR: %0d pixel writes missing at the end", px_left); end
+        if (aud_left != 0)  begin errors = errors + 1; $display("  ERROR: %0d audio writes missing at the end", aud_left); end
+        if (cnt_aud == 0)   begin errors = errors + 1; $display("  ERROR: no audio packet in the soak"); end
         if (fifo_overflow)  begin errors = errors + 1; $display("  ERROR: mii_rx FIFO overflowed during the soak"); end
-        $display("  part 1: %0d frames: G=%0d F=%0d M=%0d S=%0d R=%0d | OK=%0d IP=%0d UDP=%0d commit=%0d missing=%0d | %0d pixel writes",
-                 n_frames, cnt_g, cnt_f, cnt_m, cnt_s, cnt_r, cnt_ok, cnt_ip, cnt_udp, cnt_commit, cnt_miss, cnt_wr);
+        $display("  part 1: %0d frames: G=%0d F=%0d M=%0d S=%0d R=%0d | OK=%0d AUD=%0d IP=%0d UDP=%0d commit=%0d missing=%0d | %0d pixel writes, %0d audio writes",
+                 n_frames, cnt_g, cnt_f, cnt_m, cnt_s, cnt_r, cnt_ok, cnt_aud, cnt_ip, cnt_udp, cnt_commit, cnt_miss, cnt_wr, cnt_aud_wr);
 
         // ================= Part 2: reset in the middle of a frame =================
         for (i = 0; i < 20; i = i + 1) begin

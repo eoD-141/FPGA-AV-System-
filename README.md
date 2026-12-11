@@ -9,11 +9,12 @@ There is no soft processor, no PHY chip and no PC in the data path. Every protoc
 |---|---|---|
 | Audio: mic, packets, loss concealment, jitter buffer, DAC | `rtl/audio/`, `tb/audio/`, `quartus/audio_tests/` | done and tested in simulation (`bash scripts/run_audio_tests.sh`) |
 | Video and the Ethernet/UDP link | `rtl/`, `tb/`, `constraints/`, `quartus/`, `hmi/` | imported from the video repository (history kept); tested in simulation (`bash scripts/run_all_tests.sh`), see [docs/STATUS.md](docs/STATUS.md) |
-| Merge: UDP port 5001 for audio, arbiter, `udp_ip_rx` audio outputs, `top.v` | video side | to do, see [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md) |
+| Merge: UDP port 5001 for audio, `link_arbiter`, `udp_ip_rx` audio outputs, `top.v` | `rtl/link_arbiter.v`, `rtl/udp_ip_tx.v`, `rtl/udp_ip_rx.v`, `rtl/top.v` | done, tested in simulation and compiled in Quartus 25.1 with timing met (tasks 1 to 7 and 9 of [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md)); board test still to do |
 
 Audio and video will share one link of six jumper wires: the same MAC and IP
-addresses, UDP port 5000 for video and 5001 for audio. Until the merge tasks
-are done, `top.v` carries video only.
+addresses, UDP port 5000 for video and 5001 for audio. Video lines go first;
+audio packets (80 samples of 24 bits, the same 240 bytes as a video line)
+fill the gaps between them.
 
 ![Wiring](docs/images/wiring_av.png)
 
@@ -111,6 +112,13 @@ bash scripts/run_audio_tests.sh    # audio tests, including tb_audio_link (audio
 | Enable | GPIO[1] | GPIO[21] |
 | Data[3:0] | GPIO[2–5] | GPIO[22–25] |
 
+| Audio | Pins (header pin) |
+|---|---|
+| Mic (INMP441), board A | SCK GPIO[26] (31), WS GPIO[28] (33), SD GPIO[30] (35) |
+| DAC (PCM5102A), board B | BCK GPIO[27] (32), LCK GPIO[29] (34), DIN GPIO[31] (36) |
+
+Both boards run the same bitstream with both audio blocks; each board has the mic or the DAC plugged in. Power and ground wiring is in [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md#6-wiring-with-audio).
+
 - **Loopback:** jumper GPIO[0–5] to GPIO[20–25] on one board and set SW8 up.
 - **Two boards:** connect board A GPIO[0–5] to board B GPIO[20–25], plus at least two ground wires.
 
@@ -125,6 +133,7 @@ bash scripts/run_audio_tests.sh    # audio tests, including tb_audio_link (audio
 | SW8 | Loopback mode |
 | SW9 | Board A / B |
 | KEY0 / KEY1 | Reset / clear counters |
+| LEDR8 / LEDR9 | Audio playing / audio error (lost packet, buffer ran dry or overflowed, or mic samples lost) |
 
 ### PC dashboard (HMI)
 

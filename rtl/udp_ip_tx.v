@@ -20,6 +20,10 @@
 // out_ready are both 1. While out_ready = 0 the output holds still. out_sop is
 // on offset 0, out_eop on offset 289.
 //
+// Audio (docs/AUDIO_MERGE.md): is_audio is latched with the line. A latched 1
+// puts UDP_PORT_AUDIO (5001) in both UDP ports instead of UDP_PORT (5000).
+// Nothing else differs: an audio packet is a normal line of 160 12-bit halves.
+//
 // The IP identification starts at 0 after reset and is incremented before each
 // line, so the first line sent carries identification 1 (as ref_model.py).
 // ============================================================================
@@ -31,6 +35,7 @@ module udp_ip_tx (
     input  wire        line_ready,          // A line is waiting to be sent
     input  wire [6:0]  line_num,            // 0..119
     input  wire [15:0] frame_id,
+    input  wire        is_audio,            // 1: this line is an audio packet (UDP port 5001)
     output reg         line_taken = 1'b0,   // One-clock pulse: the line was latched
 
     // ---- Pixel read port of video_source (Andrew) ----
@@ -64,6 +69,8 @@ module udp_ip_tx (
     // ---- Latched line description ----
     reg [6:0]  l_line   = 7'd0;
     reg [15:0] l_frame  = 16'd0;
+    reg        l_aud    = 1'b0;
+    wire [15:0] l_port  = l_aud ? UDP_PORT_AUDIO : UDP_PORT;
     reg [31:0] l_ts     = 32'd0;
     reg [47:0] l_srcmac = 48'd0, l_dstmac = 48'd0;
     reg [31:0] l_srcip  = 32'd0, l_dstip  = 32'd0;
@@ -143,10 +150,10 @@ module udp_ip_tx (
             6'd31: hdr_byte = l_dstip[23:16];
             6'd32: hdr_byte = l_dstip[15:8];
             6'd33: hdr_byte = l_dstip[7:0];
-            6'd34: hdr_byte = UDP_PORT[15:8];      // Source port
-            6'd35: hdr_byte = UDP_PORT[7:0];
-            6'd36: hdr_byte = UDP_PORT[15:8];      // Destination port
-            6'd37: hdr_byte = UDP_PORT[7:0];
+            6'd34: hdr_byte = l_port[15:8];        // Source port
+            6'd35: hdr_byte = l_port[7:0];
+            6'd36: hdr_byte = l_port[15:8];        // Destination port
+            6'd37: hdr_byte = l_port[7:0];
             6'd38: hdr_byte = UDP_LEN[15:8];
             6'd39: hdr_byte = UDP_LEN[7:0];
             6'd40: hdr_byte = UDP_CHECKSUM[15:8];
@@ -256,6 +263,7 @@ module udp_ip_tx (
                         line_taken <= 1'b1;
                         l_line     <= line_num;
                         l_frame    <= frame_id;
+                        l_aud      <= is_audio;
                         l_ts       <= timestamp;
                         l_srcmac   <= my_mac;
                         l_dstmac   <= dest_mac;

@@ -9,9 +9,10 @@ predict exactly what the hardware must report:
 
   stress_stim.txt      one record per frame: timing knobs, then the nibbles
   stress_mac.txt       expected mac_rx outcome per frame, in order (G F M S R)
-  stress_udp.txt       expected udp_ip_rx outcome per good frame (OK IP UDP),
+  stress_udp.txt       expected udp_ip_rx outcome per good frame (OK AUD IP UDP),
                        with frame_commit / line_missing flags and the line number
-  stress_pix.hex       the 160 pixels of every accepted line, in order
+                       (OK) or the audio sequence number (AUD)
+  stress_pix.hex       the 160 pixels (or audio halves) of every accepted frame, in order
   stress_good.txt      one plain good frame (used by the reset tests)
 
 Usage:  python3 stress_gen.py [--frames N] [--seed S] [--out-dir DIR]
@@ -22,7 +23,8 @@ Damage kinds (weights in KINDS below):
   oversized frames with a valid FCS, wrong/broadcast destination MAC, every
   checked IPv4/UDP/video header field wrong with a valid FCS (checksum kept or
   recomputed), line number out of range, skipped/repeated lines, frame id jumps,
-  random noise bursts, and link-clock pauses in the middle of a frame.
+  random noise bursts, link-clock pauses in the middle of a frame, and good
+  audio packets (UDP port 5001, any line number) between the video lines.
 Link clock: every frame picks a frequency between 23 and 27 MHz plus jitter.
 """
 import argparse
@@ -100,10 +102,15 @@ class UdpModel:
               and d[23] == 17 and rm.ones_sum(rm.header_words(d[14:34])) == 0xFFFF)
         if not ok:
             return ('IP',)
-        ok = (d[30:34] == MY_IP.to_bytes(4, 'big') and d[36:38] == struct.pack('>H', rm.UDP_PORT)
-              and d[38:40] == struct.pack('>H', rm.UDP_LEN) and d[44] == 0 and d[45] < rm.V_LINES)
+        port = (d[36] << 8) | d[37]
+        audio = port == rm.UDP_PORT_AUDIO        # port 5001: audio packet, line not checked
+        ok = (d[30:34] == MY_IP.to_bytes(4, 'big') and port in (rm.UDP_PORT, rm.UDP_PORT_AUDIO)
+              and d[38:40] == struct.pack('>H', rm.UDP_LEN)
+              and (audio or (d[44] == 0 and d[45] < rm.V_LINES)))
         if not ok:
             return ('UDP',)
+        if audio:                                # to the audio outputs; video bookkeeping untouched
+            return ('AUD', (d[42] << 8) | d[43], rm.unpack_pixels(d[50:290]))
         frame = (d[42] << 8) | d[43]
         line = d[45] & 0x7F
         commit = int(self.have_frame and frame != self.cur_frame)
@@ -143,6 +150,7 @@ KINDS = [  # (name, weight)
     ('bitflip', 14), ('truncate', 8), ('runt', 2), ('oversize', 2), ('long_ok_crc', 2),
     ('dst_mac', 3), ('broadcast', 2), ('hdr_field', 10), ('line_range', 2),
     ('line_skip', 4), ('frame_jump', 3), ('noise', 3), ('clk_pause', 3), ('tiny', 2),
+    ('audio', 6),
 ]
 
 
@@ -160,6 +168,7 @@ def main():
     counts = {}
     udp = UdpModel()
     frame_id, line, ip_id, ts = 0, 0, 1, 0x1000
+    aud_seq = 0
 
     for _ in range(a.frames):
         kind = rnd.choices(names, weights)[0]
@@ -171,9 +180,16 @@ def main():
             frame_id = rnd.randrange(65536)
         pixels = [rnd.randrange(4096) for _ in range(rm.H_PIXELS)]
         data = rm.build_data(pixels, frame_id, line, ts, ip_id, PEER_MAC, MY_MAC, PEER_IP, MY_IP)
+        adv = True
+        if kind == 'audio':
+            # UDP port 5001 between video lines: line number 0 as sent, or any
+            # value (not checked for audio); the video stream does not advance.
+            data = rm.build_data(pixels, aud_seq, rnd.choice([0, 0, rnd.randrange(65536)]), ts, ip_id,
+                                 PEER_MAC, MY_MAC, PEER_IP, MY_IP, port=rm.UDP_PORT_AUDIO)
+            aud_seq = (aud_seq + rnd.choice([1, 1, 1, 2])) & 0xFFFF
+            adv = False
         ip_id += 1
         ts += rnd.randint(1000, 20000)
-        adv = True
         pre = preamble()
         body = data
         pause_at, pause_ns = -1, 0
@@ -237,6 +253,9 @@ def main():
             if r[0] == 'OK':
                 udp_exp.append('OK %d %d %d' % (r[1], r[2], r[3]))
                 pix.extend(r[4])
+            elif r[0] == 'AUD':
+                udp_exp.append('AUD %d' % r[1])
+                pix.extend(r[2])
             else:
                 udp_exp.append(r[0])
         if adv and kind not in ('line_range',):
@@ -268,7 +287,7 @@ def main():
     with open(os.path.join(a.out_dir, 'stress_good.txt'), 'w') as f:
         f.write('%d\n%s\n' % (len(good), ''.join('%x' % x for x in good)))
     summary = {e: mac_exp.count(e) for e in 'GFMSR'}
-    summary.update({e: sum(1 for u in udp_exp if u.split()[0] == e) for e in ('OK', 'IP', 'UDP')})
+    summary.update({e: sum(1 for u in udp_exp if u.split()[0] == e) for e in ('OK', 'AUD', 'IP', 'UDP')})
     print('stress_gen: %d frames, kinds %s' % (a.frames, dict(sorted(counts.items()))))
     print('stress_gen: expected %s' % summary)
 
