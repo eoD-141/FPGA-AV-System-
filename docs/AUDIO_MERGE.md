@@ -135,8 +135,21 @@ Each task says what "done" means.
 
 > **Status:** tasks 1 to 7 are done (`rtl/link_arbiter.v`, `udp_ip_tx`,
 > `udp_ip_rx`, `top.v`, the two `.qsf` files, `constraints/top.sdc`, and the
-> tests named in each task). Task 8 (optional HMI probe word) and task 9
-> (Quartus compile and resource figures) are still open.
+> tests named in each task). Task 9 is done (below). Task 8 (optional HMI
+> probe word) is still open.
+>
+> Task 9, Quartus Prime Lite 25.1std.0 (Build 1129), 10M50DAF484C7G, commit
+> fe0d165. Both revisions: 0 errors, 0 critical warnings, every setup, hold,
+> recovery and removal slack positive at every corner; only the JTAG pins
+> (tdi, tms, tdo) are unconstrained, as before.
+>
+> | Revision | LEs | Registers | M9K | Worst setup / hold (ns) |
+> |---|---|---|---|---|
+> | `video_stream` | 6,559 (was 5,457) | 4,003 (was 3,164) | 129 / 182 (was 123) | clk_sys +5.713 (slow 85C) / +0.086 (fast corner) |
+> | `video_stream_sdram` | 6,894 (was 5,758) | 4,347 (was 3,508) | 42 / 182 (was 36) | PLL clk2 +1.876 (slow 85C) / +0.090 (fast corner) |
+>
+> The "was" figures are the video-only build in `docs/STATUS.md` item 7
+> (main at 5ed65fa). Audio adds about 1,100 LEs and 6 M9K blocks.
 
 1. **`project_params.vh`**: add `localparam [15:0] UDP_PORT_AUDIO = 16'd5001;`.
 

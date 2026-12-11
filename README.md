@@ -9,7 +9,7 @@ There is no soft processor, no PHY chip and no PC in the data path. Every protoc
 |---|---|---|
 | Audio: mic, packets, loss concealment, jitter buffer, DAC | `rtl/audio/`, `tb/audio/`, `quartus/audio_tests/` | done and tested in simulation (`bash scripts/run_audio_tests.sh`) |
 | Video and the Ethernet/UDP link | `rtl/`, `tb/`, `constraints/`, `quartus/`, `hmi/` | imported from the video repository (history kept); tested in simulation (`bash scripts/run_all_tests.sh`), see [docs/STATUS.md](docs/STATUS.md) |
-| Merge: UDP port 5001 for audio, `link_arbiter`, `udp_ip_rx` audio outputs, `top.v` | `rtl/link_arbiter.v`, `rtl/udp_ip_tx.v`, `rtl/udp_ip_rx.v`, `rtl/top.v` | done and tested in simulation (tasks 1 to 7 of [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md)); Quartus compile and board test still to do |
+| Merge: UDP port 5001 for audio, `link_arbiter`, `udp_ip_rx` audio outputs, `top.v` | `rtl/link_arbiter.v`, `rtl/udp_ip_tx.v`, `rtl/udp_ip_rx.v`, `rtl/top.v` | done, tested in simulation and compiled in Quartus 25.1 with timing met (tasks 1 to 7 and 9 of [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md)); board test still to do |
 
 Audio and video will share one link of six jumper wires: the same MAC and IP
 addresses, UDP port 5000 for video and 5001 for audio. Video lines go first;
