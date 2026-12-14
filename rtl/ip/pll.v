@@ -8,25 +8,24 @@
 //   c3 = 100 MHz  DRAM_CLK pin, phase-shifted by DRAM_CLK_PHASE_PS
 //   locked        1 once all outputs are stable
 //
-// Synthesis: Intel's altpll megafunction for MAX 10, with the same settings
-//   the IP Catalog ALTPLL wizard writes (input 20 000 ps, NORMAL mode).
-//   Regenerating it from the IP Catalog under the name "pll" gives the same
-//   block.
+// Synthesis: Intel's altpll megafunction for Cyclone IV E (RZ-EasyFPGA A2.2,
+//   EP4CE6E22C8), with the same settings the IP Catalog ALTPLL wizard writes
+//   (input 20 000 ps, NORMAL mode). Regenerating it from the IP Catalog under
+//   the name "pll" for Cyclone IV E gives the same block. The board clock
+//   (PIN_23, CLK1) is a dedicated clock input that reaches PLL1.
 //   DRAM_CLK_PHASE_PS = -3000 ps (DRAM_CLK leads clk_sdram by 3 ns at 100 MHz).
-//   Source: Intel's University Program "System and SDRAM Clocks for DE-series
-//   Boards" IP, as shipped with Quartus Prime 25.1std, for MAX 10 / DE10-Lite:
-//   ip/altera/university_program/clocks/altera_up_altpll/altera_up_altpll_hw.tcl
-//   lines 333-340 (MAX 10: outclk0 = outclk1 = 50 MHz x 2 / 1 = 100 MHz,
-//   PHASE_SHIFT -3000), applied to clk1 (the sdram_clk output) in
-//   .../altera_up_altpll/hdl/altera_up_altpll.v line 149; clk0 (system/
-//   controller clock) has phase 0. Same frequency as here, so no conversion.
-//   It has not yet been checked against Terasic's own DE10-Lite SDRAM demo.
+//   This value came from Intel's University Program SDRAM clock IP for the
+//   DE10-Lite (MAX 10) and was kept for the port. It is NOT yet confirmed for
+//   this board: DRAM_CLK leaves on PIN_43, which is not a PLL clock-out pin, so
+//   the global-clock route adds delay. The Timing Analyzer's SDRAM paths
+//   (constraints/top.sdc, section 4b) and the sdram_test board test are what
+//   confirm it; change it here if they say so.
 // Simulation (SIMULATION defined): ideal clocks with the same frequencies.
 // ============================================================================
 module pll #(
     parameter DRAM_CLK_PHASE_PS = "-3000"
 ) (
-    input  wire inclk0,      // MAX10_CLK1_50
+    input  wire inclk0,      // CLK_50 (PIN_23)
     input  wire areset,      // Active high
     output wire c0,
     output wire c1,
@@ -80,7 +79,7 @@ module pll #(
         altpll_component.clk3_phase_shift        = DRAM_CLK_PHASE_PS,
         altpll_component.compensate_clock        = "CLK0",
         altpll_component.inclk0_input_frequency  = 20000,
-        altpll_component.intended_device_family  = "MAX 10",
+        altpll_component.intended_device_family  = "Cyclone IV E",
         altpll_component.lpm_hint                = "CBX_MODULE_PREFIX=pll",
         altpll_component.lpm_type                = "altpll",
         altpll_component.operation_mode          = "NORMAL",

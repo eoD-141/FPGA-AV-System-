@@ -26,6 +26,14 @@
 //    8. Corrupted SFD -> rx_err
 //    9. Link clock stopped -> link_clk_ok falls; restarted -> rises again
 //   10. Link clock at 23.04 MHz and 26.04 MHz -> still received
+//   12. Size boundaries, valid FCS: exactly 64 bytes and exactly 1518 bytes
+//       are accepted (data checked byte for byte); 63 and 1519 are not (5, 6)
+//   13. Multicast destination 01:00:5E:00:00:01 (group bit set, not
+//       broadcast), valid FCS -> mac_drop
+//   14. A bit flipped inside the FCS itself, and an FCS with all 32 bits
+//       inverted -> fcs_err each
+//   15. Our MAC with only the last bit different (02:..:02 -> 02:..:03 and
+//       the first byte's local bit cleared) -> mac_drop each
 //   11. (extra) link_up falls LINK_DOWN_CLKS (10 ms) after the last good frame
 //   After every error case, one good frame must be received normally.
 //
@@ -320,6 +328,41 @@ module tb_rx_path;
         send(tx_len); send(tx_len);
         eth_half = 20.3;
         check("10 link clock 23 / 26 MHz", 4, 0, 0, 0, 0);
+
+        // 12. Size boundaries: 60 data + 4 FCS = 64 bytes; 1514 + 4 = 1518 bytes.
+        begin_case; load_good;
+        set_fcs(60);
+        send(tx_len);
+        check("12a exactly 64 B -> accepted", 1, 0, 0, 0, 0);
+        begin_case; load_good;
+        for (i = 8 + DATA_BYTES; i < 8 + 1514; i = i + 1) tx[i] = i[7:0] ^ 8'hA5;
+        set_fcs(1514);
+        send(tx_len);
+        check("12b exactly 1518 B -> accepted", 1, 0, 0, 0, 0);
+
+        // 13. Multicast (not broadcast), valid FCS.
+        begin_case; load_good;
+        set_dst(48'h01_00_5E_00_00_01); set_fcs(DATA_BYTES);
+        send(tx_len);
+        load_good; send(tx_len);
+        check("13 multicast -> mac_drop", 1, 0, 1, 0, 0);
+
+        // 14. Damage inside the FCS bytes.
+        begin_case; load_good;
+        tx[8 + DATA_BYTES + 3] = tx[8 + DATA_BYTES + 3] ^ 8'h80;
+        send(tx_len);
+        load_good;
+        for (i = 0; i < 4; i = i + 1) tx[8 + DATA_BYTES + i] = ~tx[8 + DATA_BYTES + i];
+        send(tx_len);
+        load_good; send(tx_len);
+        check("14 FCS bits flipped -> fcs_err x2", 1, 2, 0, 0, 0);
+
+        // 15. One bit away from our MAC (first and last byte), valid FCS.
+        begin_case; load_good;
+        tx[13] = tx[13] ^ 8'h01; set_fcs(DATA_BYTES); send(tx_len);
+        load_good; tx[8] = tx[8] ^ 8'h02; set_fcs(DATA_BYTES); send(tx_len);
+        load_good; send(tx_len);
+        check("15 MAC one bit off -> mac_drop x2", 1, 0, 2, 0, 0);
 
         // 11. link_up must fall LINK_DOWN_CLKS (500,000 clocks = 10 ms) after the last good frame.
         repeat (490_000) @(posedge clk);

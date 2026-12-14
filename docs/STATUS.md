@@ -1,5 +1,7 @@
 # Project status
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). Pin names, Quartus project names and resource numbers below that refer to the DE10-Lite are historical; see [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md).
+
 Every module in the hand-off document (v2.2, Section 2) now exists in `rtl/` and has a self-checking testbench in `tb/`. One command runs them all:
 
 ```bash

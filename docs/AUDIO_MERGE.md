@@ -1,5 +1,7 @@
 # Merging live audio into the video link
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). Pin names, Quartus project names and resource numbers below that refer to the DE10-Lite are historical; see [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md).
+
 Audio part: Yusuf. Video part and the shared `top.v`: Ayad.
 This repository (FPGA-AV-System) is the combined project. The two parts
 were built and tested separately:

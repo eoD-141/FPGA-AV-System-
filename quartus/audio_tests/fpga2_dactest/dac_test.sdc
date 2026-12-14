@@ -1,5 +1,6 @@
-# DAC tone test: one 50 MHz board clock
-create_clock -name clk -period 20.000 [get_ports clk]
+# dac_test.sdc -- RZ-EasyFPGA A2.2 audio board test: one 50 MHz clock; every pin
+# is slow (I2S at about 3 MHz from registers, keys, LEDs).
+create_clock -name clk -period 20.000 [get_ports CLK_50]
 derive_clock_uncertainty
-set_false_path -from [get_ports rst_n]
+set_false_path -from [get_ports {RESET_N}]
 set_false_path -to [get_ports *]

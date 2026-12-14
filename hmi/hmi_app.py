@@ -5,7 +5,7 @@ hmi_app.py -- PC dashboard (HMI) for the FPGA video link.
 Shows every board's link status, throughput, latency, line counts and error
 counters live in a web browser, and lets you set the board switches (video
 source, error injection, loopback, role ...), clear the counters and reset
-the design from the PC. It reaches each DE10-Lite through its USB-Blaster
+the design from the PC. It reaches each RZ-EasyFPGA board through its USB-Blaster
 cable, with Quartus' In-System Sources and Probes (rtl/ip/hmi_jtag.v,
 rtl/hmi_status.v); no extra hardware.
 
@@ -47,7 +47,7 @@ STATIC_PATH = re.compile(r"^/(img|fonts)/([A-Za-z0-9_-]+(\.[a-z]+))$")
 # Register map (must match rtl/hmi_status.v)
 # ---------------------------------------------------------------------------
 PROBE_BITS = 480
-HMI_VERSION = 1
+HMI_VERSION = 2               # 2: paged probe (RZ-EasyFPGA build); the bridge reassembles it
 LINES_PER_FRAME = 120                  # project_params.vh V_LINES
 
 COUNTERS = [                           # (key, probe word, label)

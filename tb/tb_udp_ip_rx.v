@@ -17,6 +17,20 @@
 //           An audio packet with a bad IP checksum, or on port 5002, is
 //           dropped. The next video line follows on from the one before the
 //           audio, with no frame_commit or line_missing.
+//   Part 4: every single-bit flip in bytes 0..49 (Ethernet, IPv4, UDP and
+//           video headers) of a good frame, 400 cases: a flip in a checked
+//           field (EtherType, any IPv4 header byte via the checksum,
+//           destination port, UDP length, line number >= 120) drops the
+//           frame with exactly one ip_err or udp_drop and no write; a flip in
+//           an unchecked field (MAC addresses, which mac_rx checks; source
+//           port; UDP checksum; frame ID; timestamp; a line number still
+//           < 120) is accepted with 160 writes; port 5000 -> 5001 turns the
+//           line into an audio packet. Any flip in the pixels is accepted.
+//   Part 5: lengths: 0-byte-gap frames, 1, 2, 13, 41, 49, 50, 289, 291, 300,
+//           600 bytes (the offset counter saturates at 511) and a frame
+//           whose eop never comes (the next sop restarts): wrong lengths are
+//           ip_err, never written; good frames sent back to back with no gap
+//           all land correctly.
 //   Bytes arrive one every 4 clocks, as from mii_rx.
 // ============================================================================
 `timescale 1ns/1ps
@@ -78,6 +92,7 @@ module tb_udp_ip_rx;
         if (latency_valid) n_lat = n_lat + 1;
     end
 
+    integer gap = 60;
     task send(input integer len, input good);
         integer k;
         begin
@@ -88,7 +103,7 @@ module tb_udp_ip_rx;
                 @(negedge clk); in_valid = 0; in_sop = 0; in_eop = 0; frame_good = 0;
                 repeat (2) @(negedge clk);
             end
-            repeat (60) @(negedge clk);
+            repeat (gap) @(negedge clk);
         end
     endtask
 
@@ -206,6 +221,87 @@ module tb_udp_ip_rx;
             end else $display("  ok  video bookkeeping not disturbed by audio");
             for (j = 0; j < 160; j = j + 1)
                 if (fb[lines[4]*160 + j] !== pixels[2*160 + j]) begin errors = errors + 1; j = 160; $display("ERROR video line after audio wrong"); end
+        end
+
+        // ---- Part 4: every single-bit flip in the headers ----
+        begin : flips
+            integer o_, b_, w0, o0, i0, u0, a0, line0, kind, p4bad;
+            p4bad = 0;
+            repeat (300) @(posedge clk);
+            load(0); line0 = f[45];
+            for (o_ = 0; o_ < 50; o_ = o_ + 1)
+                for (b_ = 0; b_ < 8; b_ = b_ + 1) begin
+                    load(0); f[o_] = f[o_] ^ (8'd1 << b_);
+                    // kind 0 = dropped with one event, 1 = accepted (video), 2 = accepted (audio)
+                    if (o_ >= 12 && o_ <= 33)                         kind = 0;
+                    else if (o_ == 37 && b_ == 0)                     kind = 2;   // 0x88 -> 0x89
+                    else if (o_ >= 36 && o_ <= 39)                    kind = 0;
+                    else if (o_ == 44)                                kind = 0;   // line >= 256
+                    else if (o_ == 45)                                kind = ((line0 ^ (1 << b_)) < 120) ? 1 : 0;
+                    else                                              kind = 1;
+                    w0 = n_wr; o0 = n_ok; i0 = n_ip; u0 = n_udp; a0 = n_aud;
+                    if (kind == 2) begin aud_exp_seq = {f[42], f[43]}; for (j = 0; j < 160; j = j + 1) aud_exp[j] = pixels[j]; end
+                    send(290, 1); repeat (200) @(posedge clk);
+                    if ((kind == 0 && (n_wr != w0 || n_ok != o0 || n_aud != a0 || (n_ip - i0) + (n_udp - u0) != 1)) ||
+                        (kind == 1 && (n_wr - w0 != 160 || n_ok - o0 != 1 || n_aud != a0 || n_ip != i0 || n_udp != u0)) ||
+                        (kind == 2 && (n_wr != w0 || n_ok != o0 || n_aud - a0 != 160 || n_ip != i0 || n_udp != u0))) begin
+                        p4bad = p4bad + 1;
+                        if (p4bad < 6) $display("ERROR flip byte %0d bit %0d (kind %0d): writes %0d ok %0d aud %0d ip %0d udp %0d",
+                                                o_, b_, kind, n_wr - w0, n_ok - o0, n_aud - a0, n_ip - i0, n_udp - u0);
+                    end
+                end
+            // a flip in the pixels is not this block's business (the FCS catches it): accepted
+            load(0); f[50 + {$random} % 240] = f[50 + {$random} % 240] ^ 8'h10;
+            w0 = n_wr; send(290, 1); repeat (200) @(posedge clk);
+            if (n_wr - w0 != 160) p4bad = p4bad + 1;
+            if (aud_bad != 0) p4bad = p4bad + 1;
+            errors = errors + p4bad;
+            if (p4bad == 0) $display("  ok  400 single-bit header flips: checked fields dropped with one event, others accepted");
+        end
+
+        // ---- Part 5: lengths and back-to-back frames ----
+        begin : lengths
+            integer L [0:9]; integer q, w0, o0, i0, p5bad;
+            L[0] = 1; L[1] = 2; L[2] = 13; L[3] = 41; L[4] = 49; L[5] = 50; L[6] = 289; L[7] = 291; L[8] = 300; L[9] = 600;
+            p5bad = 0;
+            for (q = 0; q < 10; q = q + 1) begin
+                load(0); for (j = 290; j < 300; j = j + 1) f[j] = j;
+                w0 = n_wr; o0 = n_ok; i0 = n_ip;
+                if (L[q] <= 300) send(L[q], 1);
+                else begin                                      // 600 bytes: header, then filler
+                    for (j = 0; j < L[q]; j = j + 1) begin
+                        @(negedge clk); in_valid = 1; in_data = (j < 290) ? f[j] : j; in_sop = (j == 0); in_eop = (j == L[q] - 1);
+                        frame_good = in_eop; @(negedge clk); in_valid = 0; in_sop = 0; in_eop = 0; frame_good = 0;
+                        repeat (2) @(negedge clk);
+                    end
+                    repeat (60) @(negedge clk);
+                end
+                repeat (200) @(posedge clk);
+                if (n_wr != w0 || n_ok != o0 || n_ip - i0 != 1) begin
+                    p5bad = p5bad + 1; $display("ERROR length %0d: writes %0d ok %0d ip_err %0d", L[q], n_wr - w0, n_ok - o0, n_ip - i0);
+                end
+            end
+            // eop never comes: 150 bytes, then a new frame starts
+            load(0); w0 = n_wr; o0 = n_ok; i0 = n_ip;
+            for (j = 0; j < 150; j = j + 1) begin
+                @(negedge clk); in_valid = 1; in_data = f[j]; in_sop = (j == 0);
+                @(negedge clk); in_valid = 0; in_sop = 0; repeat (2) @(negedge clk);
+            end
+            load(1); send(290, 1); repeat (200) @(posedge clk);
+            if (n_wr - w0 != 160 || n_ok - o0 != 1 || n_ip != i0) begin
+                p5bad = p5bad + 1; $display("ERROR frame without eop then a good frame: writes %0d ok %0d ip %0d", n_wr - w0, n_ok - o0, n_ip - i0);
+            end
+            // Six good frames back to back, no gap at all
+            for (i = 0; i < 19200; i = i + 1) fb[i] = 12'hEEE;
+            gap = 0; w0 = n_wr; o0 = n_ok;
+            for (i = 0; i < 6; i = i + 1) begin load(i); send(290, 1); end
+            gap = 60; repeat (400) @(posedge clk);
+            if (n_wr - w0 != 960 || n_ok - o0 != 6) begin p5bad = p5bad + 1; $display("ERROR back to back: writes %0d ok %0d", n_wr - w0, n_ok - o0); end
+            for (i = 0; i < 6; i = i + 1)
+                for (j = 0; j < 160; j = j + 1)
+                    if (fb[lines[2*i]*160 + j] !== pixels[i*160 + j]) begin p5bad = p5bad + 1; j = 160; $display("ERROR back to back: line %0d wrong", lines[2*i]); end
+            errors = errors + p5bad;
+            if (p5bad == 0) $display("  ok  10 wrong lengths dropped as ip_err, lost eop recovered, 6 frames back to back all correct");
         end
 
         $display("tb_udp_ip_rx: errors=%0d -> %s", errors, errors ? "FAIL" : "PASS");

@@ -1,19 +1,19 @@
 # ============================================================================
 # sdram_test.sdc  --  Timing constraints for rtl/test/sdram_test_top.v
-#                     (quartus/sdram_test.qsf).
+#                     (quartus/sdram_test.qsf, RZ-EasyFPGA A2.2).
 #
-# clk_sdram = PLL c2, 100 MHz. DRAM_CLK = PLL c3, 100 MHz, -3000 ps, so the
-# chip's clock edge comes 3 ns before ours.
+# clk_sdram = PLL c2, 100 MHz. DRAM_CLK = PLL c3, 100 MHz, phase from
+# rtl/ip/pll.v (-3000 ps: the chip's clock edge comes 3 ns before ours).
 #
-# SDRAM numbers used below (ns), from the ISSI IS42S16320D datasheet AC
-# table (p. 20), same for the -6 and -7 grades: tAS = tCMS = tDS = 1.5
-# (input setup), tAH = tCMH = tDH = 0.8 (input hold), tAC = 5.4 (access
-# time, CL 3), tOH = 2.7 (output hold). Board trace delays are taken as 0
-# (short, matched traces).
+# SDRAM numbers used below (ns), from the Hynix HY57V641620 datasheet AC
+# table (HY57V641620F(L/S)TP rev 1.0), worst of the -5/-6/-7/-H grades:
+# tAS = tCS = tDS = 1.5 (input setup), tAH = tCH = tDH = 0.8 (input hold),
+# tAC = 5.4 (access time, CL 3), tOH = 2.0 (output hold, -5/-6; 2.5 for
+# -7/-H). Board trace delays are taken as 0 (short traces).
 # ============================================================================
 
 # 1. Clocks
-create_clock -name clk_sys -period 20.000 [get_ports {MAX10_CLK1_50}]
+create_clock -name clk_sys -period 20.000 [get_ports {CLK_50}]
 derive_pll_clocks
 derive_clock_uncertainty
 
@@ -40,9 +40,9 @@ set_output_delay -clock sdram_clk_pin -min -0.8 $sdram_out
 #    DRAM_CLK edge (3 ns + 10 ns later): multicycle 2 for setup; hold stays on
 #    the edge before it.
 set_input_delay -clock sdram_clk_pin -max 5.4 [get_ports {DRAM_DQ[*]}]
-set_input_delay -clock sdram_clk_pin -min 2.7 [get_ports {DRAM_DQ[*]}]
+set_input_delay -clock sdram_clk_pin -min 2.0 [get_ports {DRAM_DQ[*]}]
 set_multicycle_path -setup -end 2 -from [get_clocks {sdram_clk_pin}] -to $clk_sdram
 
 # 4. Human-facing pins
-set_false_path -from [get_ports {KEY[*]}]
-set_false_path -to   [get_ports {LEDR[*] HEX0[*] HEX1[*] HEX2[*] HEX3[*] HEX4[*] HEX5[*]}]
+set_false_path -from [get_ports {RESET_N}]
+set_false_path -to   [get_ports {LED_N[*] SEG[*] DIG[*]}]
