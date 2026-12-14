@@ -52,6 +52,9 @@ add tb_hmi_status       "$IV -o tb_hmi_status.vvp $ROOT/tb/tb_hmi_status.v $R/hm
 add tb_sdram_frame_store "$IV -o tb_sdram_frame_store.vvp $ROOT/tb/tb_sdram_frame_store.v $ROOT/tb/avalon_mem_model.v $R/sdram_frame_store.v $R/sdram_mem_test.v $CDC"
 add tb_sdram_ctrl       "$IV -o tb_sdram_ctrl.vvp $ROOT/tb/tb_sdram_ctrl.v $ROOT/tb/sdram_model.v $R/sdram_ctrl.v $R/sdram_mem_test.v"
 add tb_rx_stress        "$IV -o tb_rx_stress.vvp $ROOT/tb/tb_rx_stress.v $RX $R/udp_ip_rx.v $CDC"
+add tb_vga_dither       "$IV -o tb_vga_dither.vvp $ROOT/tb/tb_vga_dither.v $R/vga_dither.v"
+add tb_seg7_mux         "$IV -o tb_seg7_mux.vvp $ROOT/tb/tb_seg7_mux.v $R/seg7_mux.v"
+add tb_board_io         "$IV -o tb_board_io.vvp $ROOT/tb/tb_board_io.v $R/board_io.v $R/sync_2ff.v"
 add hmi_app_tests       "python3 -m unittest discover -s $ROOT/hmi/test"
 add script_tests        "python3 -m unittest discover -s $ROOT/scripts/test"
 if [ "${1:-}" != "quick" ]; then
@@ -61,6 +64,9 @@ add tb_top_loopback_sdram "$IV -DSIM_LINE_CLKS=3000 -DTB_SDRAM -o tb_top_loopbac
 # Overload: a line slot (1 250 clocks) shorter than one frame on the cable (1 258):
 # lines must be skipped (sender late), never sent with the wrong pixels.
 add tb_top_loopback_overload "$IV -DSIM_LINE_CLKS=1250 -DTB_OVERLOAD -o tb_top_loopback_overload.vvp $ROOT/tb/tb_top_loopback.v $R/*.v $R/ip/*.v $AUD"
+# Two whole boards cross-wired (crystals 100 ppm apart): video both ways, audio
+# A -> B on the pins, cable pull and replug, a receive-clock glitch.
+add tb_top_two_boards    "$IV -DSIM_FAST_LINES -o tb_top_two_boards.vvp $ROOT/tb/tb_top_two_boards.v $R/*.v $R/ip/*.v $AUD"
 add tb_fb_stress         "$IV -o tb_fb_stress.vvp $ROOT/tb/tb_fb_stress.v $R/frame_buffer_rx.v $R/vga_timing.v $R/dpram_2clk.v $R/sync_2ff.v $R/reset_sync.v"
 fi
 

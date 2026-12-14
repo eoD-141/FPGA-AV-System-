@@ -1,6 +1,6 @@
 # PC dashboard (HMI)
 
-A browser dashboard that shows each DE10-Lite's link status, throughput,
+A browser dashboard that shows each board's link status, throughput,
 latency, frame rate and every error counter live, and lets you set the
 board switches, clear the counters and reset the design from the PC.
 
@@ -14,7 +14,7 @@ them with** (Quartus In-System Sources and Probes). No extra hardware.
 
 ## Run it
 
-1. Compile `quartus/video_stream.qpf` (or the `video_stream_sdram` revision)
+1. Compile `quartus/av_system.qpf` (revision `av_system`)
    and program the board(s). The HMI block is part of the normal build.
 2. On the PC with Quartus: double-click `hmi/start_hmi.bat`, or run
    `python hmi/hmi_app.py`.
@@ -81,11 +81,16 @@ switches back to the board"; the panel always says which one is in charge.
 
 ## Register map
 
-Source (PC → board, 24 bits): `[9:0]` switch values, `[19:10]` override
-mask (1 = PC), `[20]` clear, `[21]` reset, `[22]` snapshot toggle.
+Source (PC → board, 28 bits): `[9:0]` switch values, `[19:10]` override
+mask (1 = PC), `[20]` clear, `[21]` reset, `[22]` snapshot toggle,
+`[27:24]` probe page (0–14).
 
-Probe (board → PC, 480 bits = 15 × 32-bit words), frozen between
-snapshots: the PC toggles bit 22, then reads. See the header of
+Probe (board → PC, 36 bits = `{page echo[3:0], word[31:0]}`): the board
+keeps a frozen snapshot of 15 × 32-bit words (480 bits), and the probe shows
+the word of the selected page. The PC toggles bit 22, then for each page
+writes the page number and reads until the echo matches. `hmi_bridge.tcl`
+puts the 15 words back together, so `hmi_app.py` still gets the 480-bit
+value (the EP4CE6 has too few logic cells for a 480-bit probe). See the header of
 `rtl/hmi_status.v` for every word. `HMI_VERSION` (w0 bits 11–8) must match
 `hmi_app.py`.
 

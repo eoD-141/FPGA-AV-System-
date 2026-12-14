@@ -13,7 +13,13 @@ What is checked:
     left with the clear or reset bit held
   * counters that go down (cleared or wrapped) never give negative rates
   * a board with the wrong HMI version is reported, not decoded
+  * hmi_bridge.tcl itself, under tclsh with hmi/test/mock_quartus.tcl (a
+    paged probe whose page echo sometimes lags): R reassembles the 15 pages
+    into the 480-bit layout, W/S never expose or disturb the page bits, the
+    snap toggle takes a new snapshot, and a JTAG failure is survived
 """
+import shutil
+import subprocess
 import http.client
 import json
 import os
@@ -114,14 +120,14 @@ class TestEncoding(unittest.TestCase):
 
     def test_decode_fields(self):
         w = [0] * 15
-        w[0] = 0x5A | (1 << 8) | (0b1011 << 12) | (0xBEEF << 16)
+        w[0] = 0x5A | (app.HMI_VERSION << 8) | (0b1011 << 12) | (0xBEEF << 16)
         for k, n, _ in app.COUNTERS:
             w[n] = 1000 + n
         w[12] = 905 | (31 << 16)
         w[13] = 28 | (40 << 16)
         w[14] = 0x155 | (0x2AA << 10) | (0b10 << 20) | (0x3C1 << 22)
         d = app.decode_probe(probe_hex(w))
-        self.assertEqual((d["seq"], d["version"], d["frame_id"]), (0x5A, 1, 0xBEEF))
+        self.assertEqual((d["seq"], d["version"], d["frame_id"]), (0x5A, app.HMI_VERSION, 0xBEEF))
         self.assertEqual((d["link_up"], d["link_clk_ok"], d["pll_locked"], d["sdram_mode"]),
                          (True, True, False, True))
         self.assertEqual((d["tput_x10"], d["lat_avg_us"], d["lat_min_us"], d["lat_max_us"]), (905, 31, 28, 40))
@@ -268,7 +274,7 @@ class TestFaults(unittest.TestCase):
         for k, n, _ in app.COUNTERS:
             hi[n] = 0xFFFFFFF0
         lo = list(w)
-        lo[0] = 2 | (1 << 8)
+        lo[0] = 2 | (app.HMI_VERSION << 8)
         link = FixedLink([probe_hex(hi), probe_hex(lo)])
         b = app.Board(0, link, 50.0)
         self.assertTrue(wait_for(lambda: b.state is not None and b.state["seq"] == 2))
@@ -277,10 +283,64 @@ class TestFaults(unittest.TestCase):
 
     def test_version_mismatch_reported(self):
         w = [0] * 15
-        w[0] = 1 | (2 << 8)
+        w[0] = 1 | ((app.HMI_VERSION + 1) << 8)
         b = app.Board(0, FixedLink([probe_hex(w)]), 50.0)
         self.assertTrue(wait_for(lambda: "version" in b.error))
         self.assertIsNone(b.state)
+
+
+@unittest.skipUnless(shutil.which("tclsh"), "tclsh not installed")
+class TestBridgeMock(unittest.TestCase):
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def setUp(self):
+        import socket
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); self.port = s.getsockname()[1]; s.close()
+        self.proc = subprocess.Popen(
+            ["tclsh", os.path.join(self.HERE, "mock_quartus.tcl"), str(self.port),
+             os.path.join(self.HERE, "..")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.link = app.BridgeLink("127.0.0.1", self.port)
+        ok = wait_for(lambda: self._try_info(), 5.0)
+        self.assertTrue(ok, "bridge did not start")
+
+    def _try_info(self):
+        try:
+            self.info = self.link.info(); return True
+        except Exception:
+            return False
+
+    def tearDown(self):
+        self.link.close()
+        self.proc.kill(); self.proc.wait()
+        if self.proc.stdout: self.proc.stdout.close()
+
+    def test_info_reports_logical_widths(self):
+        f = self.info.split()
+        self.assertEqual((f[0], f[1], f[2]), ("1", "24", "480"))
+        self.assertIn("EP4CE6", self.info)
+
+    def test_read_reassembles_pages(self):
+        for _ in range(5):                      # the mock lags on some page changes
+            d = app.decode_probe(self.link.read_probe())
+            self.assertEqual(d["version"], app.HMI_VERSION)
+            self.assertEqual(d["counters"]["good"], 1234)
+            self.assertEqual((d["tput_x10"], d["lat_avg_us"]), (90, 31))
+            self.assertEqual(d["frame_id"], 42)
+
+    def test_write_keeps_page_bits_out(self):
+        self.link.write_source("0002A5")
+        self.assertEqual(self.link.read_source(), "0002A5")
+        d = app.decode_probe(self.link.read_probe())
+        self.assertEqual(d["sw_used"], 0x2A5)
+        self.assertEqual(self.link.read_source(), "0002A5")   # R left page 0 and the control bits
+        with self.assertRaises(RuntimeError):
+            self.link.write_source("1000000")                 # 7 digits: refused, never reaches the page bits
+
+    def test_snap_toggle_moves_snapshot(self):
+        s0 = app.decode_probe(self.link.read_probe())["seq"]
+        self.link.write_source("%06X" % (1 << app.SRC_SNAP))
+        s1 = app.decode_probe(self.link.read_probe())["seq"]
+        self.assertEqual(s1, (s0 + 1) & 0xFF)
 
 
 if __name__ == "__main__":

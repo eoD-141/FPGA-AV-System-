@@ -7,7 +7,7 @@
 // Synthesis: Intel's altddio_out megafunction, width 1, datain_h = 1,
 //   datain_l = 0. Zeyad may instead generate "GPIO Lite" from the IP Catalog
 //   (DDR output, 1 bit) and put it here; the behaviour is the same.
-//   If Quartus refuses altddio_out for MAX 10, define TX_CLK_PLAIN in the
+//   If Quartus refuses altddio_out for Cyclone IV E, define TX_CLK_PLAIN in the
 //   project (Assignments -> Settings -> Compiler Settings -> Verilog HDL Input
 //   -> Macros) to route the clock straight to the pin instead.
 // Simulation (SIMULATION defined): the pin simply follows the clock.
@@ -36,7 +36,7 @@ module ddr_clk_out (
     );
     defparam
         ALTDDIO_OUT_component.extend_oe_disable      = "OFF",
-        ALTDDIO_OUT_component.intended_device_family = "MAX 10",
+        ALTDDIO_OUT_component.intended_device_family = "Cyclone IV E",
         ALTDDIO_OUT_component.invert_output          = "OFF",
         ALTDDIO_OUT_component.lpm_hint               = "UNUSED",
         ALTDDIO_OUT_component.lpm_type               = "altddio_out",

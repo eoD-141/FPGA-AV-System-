@@ -1,0 +1,6 @@
+QUARTUS_VERSION = "25.1"
+DATE = "18:00:00  December 14, 2026"
+
+# Revisions
+PROJECT_REVISION = "av_system"
+PROJECT_REVISION = "sdram_test"

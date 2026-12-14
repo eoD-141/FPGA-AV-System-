@@ -47,7 +47,7 @@ module tx_dcfifo (
         .wrusedw ()
     );
     defparam
-        dcfifo_component.intended_device_family = "MAX 10",
+        dcfifo_component.intended_device_family = "Cyclone IV E",
         dcfifo_component.lpm_numwords           = 512,
         dcfifo_component.lpm_showahead          = "ON",
         dcfifo_component.lpm_type               = "dcfifo",

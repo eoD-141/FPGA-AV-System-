@@ -1,63 +1,78 @@
 // ============================================================================
-// top.v  --  The complete design. Both boards run this same bitstream.
-//            (Omar/Eyad; Figure 1 and handbook Section 8.6.)
+// top.v  --  The complete design for the RZ-EasyFPGA A2.2 board (Intel
+//            Cyclone IV E EP4CE6E22C8). Both boards run this same bitstream.
+//            (Omar/Eyad; Figure 1 and handbook Section 8.6; ported from the
+//            DE10-Lite, see docs/CYCLONE_IV_PORT.md.)
 //
 // Sending path (every board):
 //   line_scheduler -+-> link_arbiter -> udp_ip_tx <-> video_source / audio_tx
-//   audio_tx -------+   -> mac_tx -> error_injector -> mii_tx -> GPIO[0..5]
+//   audio_tx -------+   -> mac_tx -> error_injector -> mii_tx -> ETH_TX_*
 // Receiving path (every board):
-//   GPIO[20..25] -> mii_rx -> mac_rx -> udp_ip_rx -> frame_buffer_rx -> VGA
-//                                                 -> audio_rx -> DAC
+//   ETH_RX_* -> mii_rx -> mac_rx -> udp_ip_rx -> frame_buffer_sdram -> VGA
+//                                             -> audio_rx -> DAC
 // Audio (docs/AUDIO_MERGE.md): same MAC and IP, UDP port 5000 = video,
-//   5001 = audio. audio_tx (mic on GPIO[26,28,30]) and audio_rx (DAC on
-//   GPIO[27,29,31]) are on both boards; each board has the mic or the DAC
-//   plugged in. Both run on clk_sys / rst_sys.
-// Monitoring: perf_monitor (timestamp, throughput, latency), stats_display.
+//   5001 = audio. audio_tx and audio_rx run on both boards. The board has
+//   too few free pins for both devices, so they share three: Board A (the
+//   mic board) puts the INMP441 on them (SCK, WS out; SD in), Board B (the
+//   DAC board) the PCM5102A (BCK, LCK, DIN out). Both run on clk_sys / rst_sys.
+// Monitoring: perf_monitor (timestamp, throughput, latency), stats_display,
+//   shown on the 4-digit display (seg7_mux) and the 4 LEDs.
 // PC dashboard (HMI): hmi_jtag (In-System Sources and Probes over the
-//   USB-Blaster) + hmi_status; the PC side is in hmi/ (hmi/README.md).
+//   USB-Blaster, paged probe) + hmi_status; the PC side is in hmi/.
 //
-// LEDs: 0 link up, 1 sending, 2 receiving, 3 any error, 4 link clock present,
-//   5 line missing, 6 sender late, 7 receive FIFO overflow,
-//   8 audio playing, 9 audio error (lost packet, buffer ran dry or
-//   overflowed, or mic samples lost).
-// Controls
-//   KEY0   reset                          KEY1   clear the counters
-//   SW1-0  video source (bars, gradient, square, image)
-//   SW3-2  HEX readout: good frames / errors / Mbps / latency (us)
-//   SW4    error injection on             SW6-5  1 in 1, 10, 100, 1000 frames
-//   SW7    VGA test pattern (received view)
-//   SW8    loopback: send to my own MAC/IP (jumper GPIO[0..5] -> GPIO[20..25])
-//   SW9    board role: 0 = Board A, 1 = Board B
-//   VGA    received video when SW9 or SW8 is up, otherwise the preview of
-//          the video being sent.
+// LEDs (active low on the board): 0 link up, 1 sending or receiving,
+//   2 any error (video link, audio lost/dry/overflow, mic samples lost),
+//   3 audio playing. The PC dashboard still shows the DE10-Lite's 10 LED
+//   signals (link clock, line missing, sender late, FIFO overflow ...).
+// Controls (rtl/board_io.v; the keys and the DIP switch share four nets)
+//   RESET  reset                              DIP1 ON  Board B (else Board A)
+//   DIP2 ON  loopback (send to my own MAC/IP; jumper ETH_TX -> ETH_RX)
+//   KEY3   next video source (bars, gradient, square, grey)
+//   KEY4   next display page (G good, E errors, t Mbps, L latency us);
+//          hold 1 s: clear the counters
+//   PC dashboard: every setting, plus error injection (1 in 1/10/100/1000
+//          frames) and the VGA test pattern, which have no key.
+//   VGA    received video when Board B or loopback, otherwise the preview
+//          of the video being sent; 1 bit per colour, dithered (vga_dither).
 //
-// Clocks: clk_sys 50 MHz (pin), clk_eth_tx 25 MHz (PLL c0), clk_pix 25 MHz
-// (PLL c1), clk_eth_rx (GPIO[20], from the other board). Every crossing uses
-// the shared modules (cdc_and_fifo_usage.md). clk_sdram 100 MHz (PLL c2) and
-// DRAM_CLK (PLL c3, -3000 ps) are used in SDRAM mode.
+// Clocks: clk_sys 50 MHz (CLK_50, PIN_23), clk_eth_tx 25 MHz (PLL c0),
+// clk_pix 25 MHz (PLL c1), clk_sdram 100 MHz (PLL c2), SDRAM_CLK pin (PLL
+// c3, phase in rtl/ip/pll.v), clk_eth_rx (ETH_RX_CLK, PIN_24, a dedicated
+// clock input, forwarded by the other board). Every crossing uses the
+// shared modules (cdc_and_fifo_usage.md).
 //
-// SDRAM mode (Wave 5 row 21): parameter SDRAM_MODE = 1 (Quartus revision
-// video_stream_sdram) keeps the three received frames in the SDRAM
-// (frame_buffer_sdram + sdram_ctrl) instead of M9K blocks (frame_buffer_rx).
-// Everything else, including every switch, works the same. With
-// SDRAM_MODE = 0 the SDRAM pins are held idle (CKE low, no commands).
+// Frame buffer: the three received frames (160 x 120 x 12 bits each) do not
+// fit in the EP4CE6's 30 M9K blocks, so they live in the board's SDRAM
+// (frame_buffer_sdram + sdram_ctrl, SDRAM_MODE = 1, the default). SDRAM_MODE
+// = 0 (M9K frame buffer) is kept for simulation only: it does not fit.
 // ============================================================================
 module top #(
-    parameter SDRAM_MODE = 0
+    parameter SDRAM_MODE = 1
 ) (
-    input  wire        MAX10_CLK1_50,
-    input  wire [1:0]  KEY,
-    input  wire [9:0]  SW,
-    output wire [9:0]  LEDR,
-    output wire [7:0]  HEX0, HEX1, HEX2, HEX3, HEX4, HEX5,
-    output reg  [3:0]  VGA_R = 4'd0,
-    output reg  [3:0]  VGA_G = 4'd0,
-    output reg  [3:0]  VGA_B = 4'd0,
+    input  wire        CLK_50,
+    input  wire        RESET_N,             // RESET key, 0 = pressed
+    input  wire [3:0]  KEY_N,               // KEY1-4 / DIP1-4, 0 = pressed / ON
+    output wire [3:0]  LED_N,               // 0 = lit
+    output wire [7:0]  SEG,                 // a..g, dp; 0 = lit
+    output wire [3:0]  DIG,                 // 0 = digit on; DIG[0] = rightmost
+    output reg         VGA_R = 1'b0,
+    output reg         VGA_G = 1'b0,
+    output reg         VGA_B = 1'b0,
     output reg         VGA_HS = 1'b1,
     output reg         VGA_VS = 1'b1,
-    inout  wire [35:0] GPIO,
-    // SDRAM (used only when SDRAM_MODE = 1)
-    output wire [12:0] DRAM_ADDR,
+    // Link to the other board (P1 header)
+    output wire        ETH_TX_CLK,
+    output wire        ETH_TX_EN,
+    output wire [3:0]  ETH_TXD,
+    input  wire        ETH_RX_CLK,
+    input  wire        ETH_RX_DV,
+    input  wire [3:0]  ETH_RXD,
+    // Audio (P1 header): mic on Board A, DAC on Board B
+    output wire        AUD_BCK,             // mic SCK / DAC BCK
+    output wire        AUD_WS,              // mic WS  / DAC LCK
+    inout  wire        AUD_DATA,            // mic SD (in) / DAC DIN (out)
+    // SDRAM (HY57V641620)
+    output wire [11:0] DRAM_ADDR,
     output wire [1:0]  DRAM_BA,
     output wire        DRAM_CAS_N,
     output wire        DRAM_CKE,
@@ -74,7 +89,7 @@ module top #(
     // ------------------------------------------------------------------------
     // Clocks and resets
     // ------------------------------------------------------------------------
-    wire clk_sys = MAX10_CLK1_50;
+    wire clk_sys = CLK_50;
     wire clk_eth_tx, clk_pix, clk_sdram, clk_dram_pin, pll_locked;
 
     pll u_pll (
@@ -89,19 +104,19 @@ module top #(
     // the design. Its bits are applied here, in front of the existing
     // synchronizers, exactly like a hand on the board.
     // ------------------------------------------------------------------------
-    wire [23:0]  hmi_src;
-    wire [479:0] hmi_probe;
+    wire [27:0]  hmi_src;
+    wire [35:0]  hmi_probe;
     wire [9:0]   led_stats;                 // stats_display's LEDs; 9-8 replaced by audio
     wire [9:0]   hmi_sw_val  = hmi_src[9:0];
     wire [9:0]   hmi_sw_mask = hmi_src[19:10];
     wire         hmi_clear   = hmi_src[20];
     wire         hmi_reset   = hmi_src[21];
     wire         hmi_snap    = hmi_src[22];
-    wire [9:0]   sw_eff      = (hmi_sw_mask & hmi_sw_val) | (~hmi_sw_mask & SW);
-    hmi_jtag u_hmi_jtag (.probe(hmi_probe), .source(hmi_src));
+    wire [3:0]   hmi_page    = hmi_src[27:24];
+    hmi_jtag #(.PROBE_BITS(36), .SOURCE_BITS(28)) u_hmi_jtag (.probe(hmi_probe), .source(hmi_src));
 
-    wire eth_rx_clk = GPIO[20];
-    wire arst_n     = KEY[0] & pll_locked & ~hmi_reset;
+    wire eth_rx_clk = ETH_RX_CLK;
+    wire arst_n     = RESET_N & pll_locked & ~hmi_reset;
     wire rst_sys, rst_tx, rst_pix, rst_link, rst_sdram;
     reset_sync u_rst_sys  (.clk(clk_sys),    .arst_n(arst_n), .rst(rst_sys));
     reset_sync u_rst_tx   (.clk(clk_eth_tx), .arst_n(arst_n), .rst(rst_tx));
@@ -110,11 +125,20 @@ module top #(
     reset_sync u_rst_sdram(.clk(clk_sdram),  .arst_n(arst_n), .rst(rst_sdram));
 
     // ------------------------------------------------------------------------
-    // Buttons and switches (asynchronous): one sync_2ff per bit and clock
+    // Keys and DIP switch -> the DE10-Lite's switch layout (board_io), then
+    // the PC override, then one sync_2ff per bit and clock as before (the PC
+    // bits come from the JTAG clock).
     // ------------------------------------------------------------------------
+    wire [9:0] sw_board;
+    wire       key_clear_n;
+    wire [3:0] key_pressed;
+    board_io u_board_io (.clk(clk_sys), .rst(rst_sys), .key_n(KEY_N),
+        .sw_board(sw_board), .clear_n(key_clear_n), .pressed(key_pressed));
+    wire [9:0] sw_eff = (hmi_sw_mask & hmi_sw_val) | (~hmi_sw_mask & sw_board);
+
     wire clear_n, role_b, loopback, inject_en;
     wire [1:0] rate_sel, disp_sel, src_sel;
-    sync_2ff #(.RESET_VAL(1'b1)) u_s_key1 (.clk(clk_sys), .rst(rst_sys), .d(KEY[1] & ~hmi_clear), .q(clear_n));
+    sync_2ff #(.RESET_VAL(1'b1)) u_s_key1 (.clk(clk_sys), .rst(rst_sys), .d(key_clear_n & ~hmi_clear), .q(clear_n));
     sync_2ff u_s_sw0 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[0]), .q(src_sel[0]));
     sync_2ff u_s_sw1 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[1]), .q(src_sel[1]));
     sync_2ff u_s_sw2 (.clk(clk_sys), .rst(rst_sys), .d(sw_eff[2]), .q(disp_sel[0]));
@@ -134,7 +158,7 @@ module top #(
     sync_2ff u_p_sw1 (.clk(clk_pix), .rst(rst_pix), .d(sw_eff[1]), .q(pix_src1));
 
     // ------------------------------------------------------------------------
-    // Addresses (handbook 8.3): SW9 picks the board, SW8 sends to myself
+    // Addresses (handbook 8.3): DIP1 (SW9) picks the board, DIP2 (SW8) sends to myself
     // ------------------------------------------------------------------------
     wire [47:0] my_mac   = role_b ? MAC_B : MAC_A;
     wire [47:0] peer_mac = role_b ? MAC_A : MAC_B;
@@ -150,6 +174,8 @@ module top #(
     wire        latency_valid;
     wire [15:0] tput_x10, lat_avg_us, lat_min_us, lat_max_us;
     wire [19:0] tput_bcd, lat_bcd;
+    wire [7:0]  HEX0, HEX1, HEX2, HEX3, HEX4, HEX5;   // stats_display, DE10-Lite style
+    wire [9:0]  LEDR;                                 // the DE10-Lite's 10 LED signals (PC dashboard)
     wire        ev_byte, ev_fcs, ev_mac, ev_size, ev_rx, link_up;
     wire        frame_ok, ip_err, udp_drop, line_missing, tx_active;
     wire        late, link_clk_ok, fifo_overflow, fb_overflow;   // diagnostics, LEDR7-4
@@ -173,6 +199,9 @@ module top #(
         .disp_sel(disp_sel), .clear(clear_n),
         .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5), .LEDR(led_stats));
 
+    seg7_mux u_seg (.clk(clk_sys), .rst(rst_sys), .hex0(HEX0), .hex1(HEX1), .hex2(HEX2), .hex3(HEX3),
+        .hex5(HEX5), .disp_sel(disp_sel), .SEG(SEG), .DIG(DIG));
+
     hmi_status #(.SDRAM_MODE(SDRAM_MODE)) u_hmi (
         .clk(clk_sys), .rst(rst_sys), .clear_n(clear_n), .snap_async(hmi_snap),
         .line_sent(vid_taken), .frame_ok(frame_ok), .fcs_err(ev_fcs), .mac_drop(ev_mac),
@@ -181,7 +210,8 @@ module top #(
         .link_up(link_up), .link_clk_ok(link_clk_ok), .pll_locked(pll_locked), .frame_id(frame_id),
         .tput_x10(tput_x10), .lat_avg_us(lat_avg_us), .lat_min_us(lat_min_us), .lat_max_us(lat_max_us),
         .sw_used({role_b, loopback, test_pat, rate_sel, inject_en, disp_sel, src_sel}),
-        .sw_phys_async(SW), .key_async(KEY), .leds(LEDR), .probe(hmi_probe));
+        .sw_phys_async(sw_board), .key_async({~key_pressed[3], RESET_N}), .leds(LEDR),
+        .page_async(hmi_page), .probe(hmi_probe));
 
     // ------------------------------------------------------------------------
     // Sending path
@@ -194,16 +224,23 @@ module top #(
     wire [14:0] rd_addr;
     wire [11:0] vid_rd_pixel, rd_pixel;
     wire [6:0]  rd_line;                     // line of rd_addr (from udp_ip_tx, not line_scheduler)
-    video_source #(.HAS_IMAGE(1)) u_src (
+    video_source #(.HAS_IMAGE(0)) u_src (                // the image ROM (25 M9K) does not fit
         .clk(clk_sys), .rst(rst_sys), .src_sel(src_sel), .new_frame(new_frame),
         .line_num(rd_line), .rd_addr(rd_addr), .rd_pixel(vid_rd_pixel));
 
-    // ---- Audio, sending side (mic on GPIO[26], [28], [30]) ----
+    // ---- Audio pins: shared by the mic (Board A) and the DAC (Board B) ----
+    wire mic_sck, mic_ws, mic_sd, dac_bck, dac_lck, dac_din;
+    assign AUD_BCK  = role_b ? dac_bck : mic_sck;
+    assign AUD_WS   = role_b ? dac_lck : mic_ws;
+    assign AUD_DATA = role_b ? dac_din : 1'bz;
+    assign mic_sd   = role_b ? 1'b0    : AUD_DATA;
+
+    // ---- Audio, sending side ----
     wire        aud_ready, aud_taken, aud_tx_ovf;
     wire [15:0] aud_seq, aud_sent;
     wire [11:0] aud_rd_half;
     audio_tx u_audio_tx (.clk(clk_sys), .rst(rst_sys),
-        .mic_sck(GPIO[26]), .mic_ws(GPIO[28]), .mic_sd(GPIO[30]),
+        .mic_sck(mic_sck), .mic_ws(mic_ws), .mic_sd(mic_sd),
         .aud_ready(aud_ready), .aud_seq(aud_seq), .aud_taken(aud_taken),
         .aud_rd_addr(rd_addr[7:0]), .aud_rd_half(aud_rd_half),
         .fifo_overflow(aud_tx_ovf), .cnt_sent(aud_sent));
@@ -247,15 +284,10 @@ module top #(
         .in_data(e_d), .in_valid(e_v), .in_sop(e_s), .in_eop(e_e), .in_ready(e_r),
         .eth_tx_clk(eth_tx_clk), .eth_tx_en(eth_tx_en), .eth_txd(eth_txd), .tx_active(tx_active));
 
-    // ---- Header pins (handbook 8.8) ----
-    assign GPIO[0]     = eth_tx_clk;
-    assign GPIO[1]     = eth_tx_en;
-    assign GPIO[5:2]   = eth_txd;
-    assign GPIO[19:6]  = {14{1'bz}};
-    assign GPIO[25:20] = {6{1'bz}};            // receive pins: inputs only
-    // GPIO[31:26] are the audio pins (mic SCK/WS out, SD in; DAC BCK/LCK/DIN
-    // out), connected to audio_tx and audio_rx.
-    assign GPIO[35:32] = {4{1'bz}};
+    // ---- Link pins (P1 header, docs/CYCLONE_IV_PORT.md) ----
+    assign ETH_TX_CLK = eth_tx_clk;
+    assign ETH_TX_EN  = eth_tx_en;
+    assign ETH_TXD    = eth_txd;
 
     // ------------------------------------------------------------------------
     // Receiving path
@@ -263,7 +295,7 @@ module top #(
     wire [7:0] mii_byte;
     wire       mii_valid, mii_first, mii_last;
     mii_rx u_mii_rx (
-        .eth_rx_clk(eth_rx_clk), .eth_rx_dv(GPIO[21]), .eth_rxd(GPIO[25:22]), .rst_link(rst_link),
+        .eth_rx_clk(eth_rx_clk), .eth_rx_dv(ETH_RX_DV), .eth_rxd(ETH_RXD), .rst_link(rst_link),
         .clk(clk_sys), .rst(rst_sys), .out_byte(mii_byte), .out_valid(mii_valid),
         .out_first(mii_first), .out_last(mii_last), .link_clk_ok(link_clk_ok), .fifo_overflow(fifo_overflow));
 
@@ -293,19 +325,23 @@ module top #(
         .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx), .aud_wr_half(aud_wr_half), .aud_seq(aud_rx_seq),
         .latency(latency), .latency_valid(latency_valid));
 
-    // ---- Audio, receiving side (DAC on GPIO[27], [29], [31]) ----
+    // ---- Audio, receiving side ----
     wire        aud_playing, aud_error;
     wire [15:0] aud_good, aud_lost, aud_filled, aud_underruns;
     wire [10:0] aud_level;
     audio_rx u_audio_rx (.clk(clk_sys), .rst(rst_sys),
         .aud_wr_en(aud_wr_en), .aud_wr_idx(aud_wr_idx),
         .aud_wr_half(aud_wr_half), .aud_seq(aud_rx_seq),
-        .dac_bck(GPIO[27]), .dac_lck(GPIO[29]), .dac_din(GPIO[31]),
+        .dac_bck(dac_bck), .dac_lck(dac_lck), .dac_din(dac_din),
         .playing(aud_playing), .error(aud_error),
         .cnt_good(aud_good), .cnt_lost(aud_lost), .cnt_filled(aud_filled),
         .underruns(aud_underruns), .level(aud_level));
 
-    assign LEDR = {aud_error | aud_tx_ovf, aud_playing, led_stats[7:0]};
+    assign LEDR  = {aud_error | aud_tx_ovf, aud_playing, led_stats[7:0]};
+    assign LED_N = ~{aud_playing,                          // 3 audio playing
+                     LEDR[9] | led_stats[3],               // 2 any error
+                     led_stats[1] | led_stats[2],          // 1 sending or receiving
+                     led_stats[0]};                        // 0 link up
 
     // ------------------------------------------------------------------------
     // Display
@@ -336,7 +372,7 @@ module top #(
             .test_mode(sw_eff[7]),
             .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
 
-        sdram_ctrl u_sdram (
+        sdram_ctrl #(.ROW_BITS(12), .COL_BITS(8)) u_sdram (      // HY57V641620
             .clk(clk_sdram), .rst(rst_sdram),
             .avs_address(avm_address), .avs_read(avm_read), .avs_write(avm_write),
             .avs_writedata(avm_writedata), .avs_byteenable(avm_byteenable),
@@ -356,8 +392,9 @@ module top #(
             .test_mode(sw_eff[7]),
             .VGA_R(fb_r), .VGA_G(fb_g), .VGA_B(fb_b), .VGA_HS(fb_hs), .VGA_VS(fb_vs));
         assign fb_overflow = 1'b0;
-        // SDRAM idle: CKE low, command inhibit, no clock, data bus not driven
-        assign DRAM_ADDR = 13'd0;  assign DRAM_BA = 2'd0;
+        // Simulation only (does not fit the EP4CE6). SDRAM idle: CKE low,
+        // command inhibit, no clock, data bus not driven
+        assign DRAM_ADDR = 12'd0;  assign DRAM_BA = 2'd0;
         assign DRAM_CS_N = 1'b1;   assign DRAM_RAS_N = 1'b1; assign DRAM_CAS_N = 1'b1; assign DRAM_WE_N = 1'b1;
         assign DRAM_CKE  = 1'b0;   assign DRAM_CLK = 1'b0;
         assign DRAM_LDQM = 1'b1;   assign DRAM_UDQM = 1'b1;
@@ -369,13 +406,31 @@ module top #(
         .VGA_R(pv_r), .VGA_G(pv_g), .VGA_B(pv_b), .VGA_HS(pv_hs), .VGA_VS(pv_vs));
 
     wire rx_view = pix_rx_view0 | pix_rx_view1;
+    // 12-bit picture, then 4x4 ordered dithering to the 1-bit pins. The
+    // pixel in vga_rgb12 belongs to screen position (h, v) of 4 clocks ago
+    // (frame buffer 3 + this register 1); hd/vd carry those coordinates.
+    reg  [11:0] vga_rgb12 = 12'd0;
+    reg         hs12 = 1'b1, vs12 = 1'b1;
+    reg  [1:0]  hd [0:3];
+    reg  [1:0]  vd [0:3];
+    integer k;
     always @(posedge clk_pix) begin
         if (rx_view) begin
-            {VGA_R, VGA_G, VGA_B} <= {fb_r, fb_g, fb_b};
-            VGA_HS <= fb_hs; VGA_VS <= fb_vs;
+            vga_rgb12 <= {fb_r, fb_g, fb_b};
+            hs12 <= fb_hs; vs12 <= fb_vs;
         end else begin
-            {VGA_R, VGA_G, VGA_B} <= {pv_r, pv_g, pv_b};
-            VGA_HS <= pv_hs; VGA_VS <= pv_vs;
+            vga_rgb12 <= {pv_r, pv_g, pv_b};
+            hs12 <= pv_hs; vs12 <= pv_vs;
         end
+        hd[0] <= h[1:0]; vd[0] <= v[1:0];
+        for (k = 1; k < 4; k = k + 1) begin hd[k] <= hd[k-1]; vd[k] <= vd[k-1]; end
+    end
+    reg  hs12_d = 1'b1, vs12_d = 1'b1;
+    always @(posedge clk_pix) begin hs12_d <= hs12; vs12_d <= vs12; end
+    wire dr, dg, db;
+    vga_dither u_dither (.clk(clk_pix), .rgb(vga_rgb12), .x(hd[3]), .y(vd[3]), .r(dr), .g(dg), .b(db));
+    always @(posedge clk_pix) begin
+        {VGA_R, VGA_G, VGA_B} <= {dr, dg, db};   // one more register: I/O-cell output registers
+        VGA_HS <= hs12_d; VGA_VS <= vs12_d;
     end
 endmodule

@@ -1,49 +1,59 @@
 // ============================================================================
-// sdram_ctrl.v  --  Simple SDR SDRAM controller for the DE10-Lite's 64 MB
-//                   (32M x 16) SDRAM, with a single-word Avalon-MM slave
-//                   (Andrew, Wave 2 row 13).
+// sdram_ctrl.v  --  Simple SDR SDRAM controller with a single-word Avalon-MM
+//                   slave (Andrew, Wave 2 row 13; ported to the RZ-EasyFPGA
+//                   A2.2 board).
 //
 // Written because Quartus 25.1 no longer ships the Platform Designer "SDRAM
 // Controller Intel FPGA IP" (altera_avalon_new_sdram_controller is listed as
 // outdated IP there). Same Avalon port set that sdram_mem_test.v drives.
 //
-// Memory: 13 row bits, 10 column bits, 4 banks, 16 data bits (DE10-Lite user
-//   manual, section 3.9: "a single 64MB (32Mx16) SDRAM chip").
-//   Word address mapping: {bank[1:0], row[12:0], col[9:0]} = address[24:0].
+// Memory geometry (parameters):
+//   ROW_BITS, COL_BITS, 4 banks, 16 data bits.
+//   Default 12 / 8: Hynix HY57V641620 (64 Mbit, 4 banks x 1M x 16) on the
+//   RZ-EasyFPGA A2.2: row address RA0-RA11, column address CA0-CA7
+//   (HY57V641620F(L/S)TP datasheet rev 1.0, pin description).
+//   13 / 10 is the DE10-Lite's IS42S16320D (the original target).
+//   Word address mapping: {bank[1:0], row, col} = avs_address[ROW+COL+1:0];
+//   the higher avs_address bits must be 0 (the frame store uses far fewer).
+//   sdram_addr is ROW_BITS wide (A0..A11 on this board); ROW_BITS >= 11,
+//   COL_BITS <= 10, because A10 is the auto-precharge flag.
 //
-// Clocking: clk = clk_sdram (PLL c2, 100 MHz). The DRAM_CLK pin comes from
-//   PLL c3, same frequency, -3000 ps (see rtl/ip/pll.v), so the chip's clock
-//   edge comes 3 ns before ours.
+// Clocking: clk = clk_sdram (PLL c2, 100 MHz). The SDRAM clock pin comes from
+//   PLL c3, same frequency, phase DRAM_CLK_PHASE_PS (rtl/ip/pll.v).
 //   - Commands, address and write data are driven from registers (I/O-cell
-//     output registers in sdram_test.qsf) and are sampled by the chip at its
-//     next edge, 7 ns later.
+//     output registers in the .qsf) and are sampled by the chip at its next
+//     clock edge.
 //   - Read data is captured READ_LAT = CAS_LAT + 1 of our clocks after the
-//     clock edge that puts READ on the pins (see constraints/sdram_test.sdc
-//     for the matching multicycle constraint).
+//     clock edge that puts READ on the pins (see constraints/top.sdc for the
+//     matching multicycle constraint).
 //
 // Operation: close-page. Each access is ACTIVATE -> (tRCD) -> READ or WRITE
 //   with auto-precharge (A10 = 1) -> wait until the bank is idle again.
 //   Burst length 1, CAS latency 3. Auto-refresh every REFRESH_CLKS clocks;
 //   refresh has priority over a new access.
 //
-// Timing parameters (in clk cycles at 100 MHz = 10 ns), checked against the
-//   ISSI IS42S16320D datasheet (the DE10-Lite's 32M x 16 chip), AC table p. 20
-//   and initialisation p. 23-24. The board's speed grade (-6 or -7) is not
-//   confirmed, so the worse value of the two is used (datasheet value in []):
-//     T_RCD   3  (30 ns)   ACTIVATE -> READ/WRITE [tRCD 18]
-//     T_RP    3  (30 ns)   PRECHARGE -> ACTIVATE / REFRESH [tRP 18]
-//     T_RC    8  (80 ns)   ACTIVATE -> ACTIVATE, REFRESH -> next command [tRC 60]
-//     T_MRD   3  (30 ns)   LOAD MODE -> next command [tMRD 14]
+// Timing parameters (in clk cycles at 100 MHz = 10 ns). They were first set
+//   for the IS42S16320D and are kept because they also meet every speed grade
+//   of the HY57V641620 (-5/-6/-7/-H; AC table of the datasheet; the board's
+//   grade is not known, so the worst grade is used, value in []):
+//     T_RCD   3  (30 ns)   ACTIVATE -> READ/WRITE [tRCD 20]
+//     T_RP    3  (30 ns)   PRECHARGE -> ACTIVATE / REFRESH [tRP 20]
+//     T_RC    8  (80 ns)   ACTIVATE -> ACTIVATE, REFRESH -> next command
+//                          [tRC 63, tRRC (auto refresh) 63]
+//     T_MRD   3  (30 ns)   LOAD MODE -> next command [tMRD 2 CLK]
 //     T_WRAP  8            after a WRITE with auto-precharge: write recovery +
 //                          tRP, and tRAS from the ACTIVATE (>= 110 ns total)
-//                          [tDAL 30, tRAS 42 + tRP 18, tRC 60]
+//                          [tDPL 2 CLK + tRP 20, tRAS 42 + tRP 20, tRC 63]
 //     T_RDAP  8            after a READ with auto-precharge, before the next
 //                          ACTIVATE (>= 110 ns from the ACTIVATE)
-//                          [tRAS 42 + tRP 18, tRC 60]
-//     REFRESH_CLKS 700 (7.0 us)   [8192 refreshes per 64 ms: <= 7.81 us]
-//     INIT_CLKS 25000 (250 us)    power-up wait with CKE high and NOP [100 us
-//                                 in the text, 200 us min in the diagram]
-//     INIT_REFRESHES 8              [at least 8 AUTO REFRESH, p. 27]
+//                          [tRAS 42 + tRP 20, tRC 63]
+//     CAS latency 3 needs tCK >= 7.5 ns [tCK3, grade -H]: 10 ns.
+//     REFRESH_CLKS 700 (7.0 us)   [4096 refreshes per 64 ms: <= 15.6 us;
+//                                 also meets the IS42S16320D's 7.81 us]
+//     INIT_CLKS 25000 (250 us)    power-up wait with CKE high and NOP (the
+//                                 HY57 datasheet extract gives no number;
+//                                 200 us is the usual JEDEC value)
+//     INIT_REFRESHES 8              [at least 2; 8 covers every common part]
 // ============================================================================
 module sdram_ctrl #(
     parameter T_RCD          = 3,
@@ -55,7 +65,9 @@ module sdram_ctrl #(
     parameter CAS_LAT        = 3,
     parameter REFRESH_CLKS   = 700,
     parameter INIT_CLKS      = 25000,
-    parameter INIT_REFRESHES = 8
+    parameter INIT_REFRESHES = 8,
+    parameter ROW_BITS       = 12,
+    parameter COL_BITS       = 8
 ) (
     input  wire        clk,
     input  wire        rst,                 // Active high, synchronous to clk
@@ -72,7 +84,7 @@ module sdram_ctrl #(
     output reg         init_done         = 1'b0,
 
     // SDRAM pins
-    output reg  [12:0] sdram_addr  = 13'd0,
+    output reg  [ROW_BITS-1:0] sdram_addr = {ROW_BITS{1'b0}},
     output reg  [1:0]  sdram_ba    = 2'd0,
     output reg         sdram_cs_n  = 1'b1,
     output reg         sdram_ras_n = 1'b1,
@@ -94,7 +106,11 @@ module sdram_ctrl #(
     // Mode register: write burst = programmed (0), op mode 00, CAS latency,
     // sequential, burst length 1.
     localparam [2:0]  CL3      = CAS_LAT;
-    localparam [12:0] MODE_REG = {3'b000, 1'b0, 2'b00, CL3, 1'b0, 3'b000};
+    localparam [12:0] MODE_REG13 = {3'b000, 1'b0, 2'b00, CL3, 1'b0, 3'b000};
+    localparam [ROW_BITS-1:0] MODE_REG = MODE_REG13[ROW_BITS-1:0];
+    localparam [12:0] A10_13 = 13'h0400;
+    localparam [ROW_BITS-1:0] A10 = A10_13[ROW_BITS-1:0];      // A10 = 1
+    localparam BA_LO = ROW_BITS + COL_BITS;                    // bank bits of the word address
     localparam [15:0] INIT_W   = INIT_CLKS;
     localparam [3:0]  INIT_R   = INIT_REFRESHES;
     localparam [15:0] W_RP = T_RP - 1, W_RC = T_RC - 1, W_MRD = T_MRD - 1,
@@ -183,7 +199,7 @@ module sdram_ctrl #(
             end
             S_INIT_PRE: begin
                 issue(CMD_PRE);
-                sdram_addr <= 13'h0400;            // A10 = 1: all banks
+                sdram_addr <= A10;                 // A10 = 1: all banks
                 wait_cnt   <= W_RP;
                 next_st    <= S_INIT_REF;
                 state      <= S_WAIT;
@@ -228,15 +244,15 @@ module sdram_ctrl #(
             end
             S_ACT: begin
                 issue(CMD_ACT);
-                sdram_ba   <= acc_addr[24:23];
-                sdram_addr <= acc_addr[22:10];
+                sdram_ba   <= acc_addr[BA_LO +: 2];
+                sdram_addr <= acc_addr[COL_BITS +: ROW_BITS];
                 wait_cnt   <= W_RCD;
                 next_st    <= S_RW;
                 state      <= S_WAIT;
             end
             S_RW: begin
-                sdram_ba   <= acc_addr[24:23];
-                sdram_addr <= {2'b00, 1'b1, acc_addr[9:0]};   // A10 = 1: auto-precharge
+                sdram_ba   <= acc_addr[BA_LO +: 2];
+                sdram_addr <= A10 | acc_addr[COL_BITS-1:0];   // A10 = 1: auto-precharge
                 if (acc_write) begin
                     issue(CMD_WRITE);
                     sdram_dqm <= ~acc_be;

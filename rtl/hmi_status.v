@@ -3,18 +3,25 @@
 //
 // The PC reads and controls the board through the USB-Blaster cable, using
 // one In-System Sources and Probes instance (rtl/ip/hmi_jtag.v):
-//   - source (PC -> board, 24 bits, JTAG clock domain):
+//   - source (PC -> board, 28 bits, JTAG clock domain):
 //       [9:0]   sw_val   switch values the PC wants
 //       [19:10] sw_mask  1 = this switch follows the PC, 0 = the board switch
 //       [20]    clear    1 = clear the counters (same as holding KEY1)
 //       [21]    reset    1 = reset the design   (same as holding KEY0)
 //       [22]    snap     toggle to take a new snapshot (see below)
 //       [23]    spare
+//       [27:24] page     which snapshot word the probe shows (see below)
 //     top.v applies sw_val/sw_mask, clear and reset in front of the existing
 //     switch and key synchronizers, so the rest of the design cannot tell a
 //     PC change from a hand on the switch.
-//   - probe (board -> PC, PROBE_BITS = 480 bits = 15 words of 32 bits),
-//     read through `probe` below. Word n is probe[32n+31 : 32n]:
+//   - probe (board -> PC, 36 bits): [31:0] snapshot word number `page`,
+//     [35:32] the page it belongs to (so the PC can tell that its page
+//     change has arrived). The PC reads the 15 words one page at a time
+//     (hmi/hmi_bridge.tcl does this and hands hmi_app.py the same 480-bit
+//     value as before). Paging replaces the 480-bit probe of the DE10-Lite
+//     build: a 480-bit altsource_probe plus a 480-bit snapshot register cost
+//     about 1 000 logic elements, too many for the EP4CE6's 6 272.
+//     Word n of the snapshot:
 //       w0   [7:0] snapshot number, [11:8] HMI_VERSION,
 //            [15:12] {sdram_mode, pll_locked, link_clk_ok, link_up},
 //            [31:16] frame number being sent
@@ -35,13 +42,17 @@
 //     18 s of good lines) and saturate at 2^32-1. Cleared by reset and by
 //     clear (KEY1 or the PC), like the HEX counters.
 //
-// Snapshot: the probe is captured over JTAG at any time, asynchronous to
-// clk_sys, so it must never change while it is being shifted out. Every
-// word is therefore copied into `probe` (a register) in one clk_sys cycle,
-// only when the snap bit from the PC changes (synchronized here). The PC
-// toggles snap, then reads the probe: the copy is finished microseconds
-// later, long before the read (milliseconds, through quartus_stp). The
-// snapshot number in w0 goes up by one each time, so the PC can tell a
+// Snapshot: the PC toggles snap; then the 15 words are copied into a small
+// RAM (one M9K block), one word per clock, in 15 clocks. During those 15
+// clocks the counters do not count: an event that arrives is held in a
+// 4-bit pending count (enough for one event every clock) and added right
+// after the copy, so the 11 counters in the snapshot are exactly their
+// values at one clock edge, and no event is lost. The levels
+// and readings (w0, w12-w14) are taken during the same 15 clocks (300 ns).
+// The RAM is read with the synchronized page number; the probe register
+// {page, word} changes only after a page change or a snapshot, both
+// requested by the PC, which then waits milliseconds before reading.
+// The snapshot number in w0 goes up by one each time, so the PC can tell a
 // fresh snapshot from a stale one.
 //
 // All event inputs are one-clock pulses in clk_sys, except rx_fifo_sticky
@@ -80,9 +91,10 @@ module hmi_status #(
     input  wire [9:0]  sw_phys_async,       // board switches (asynchronous)
     input  wire [1:0]  key_async,           // board keys (asynchronous)
     input  wire [9:0]  leds,
-    output reg  [479:0] probe = 480'd0
+    input  wire [3:0]  page_async,          // PC page select (JTAG domain)
+    output reg  [35:0] probe = 36'd0
 );
-    localparam [3:0] HMI_VERSION = 4'd1;
+    localparam [3:0] HMI_VERSION = 4'd2;      // 2: paged probe (RZ-EasyFPGA build)
     localparam       N_CNT       = 11;      // w1 .. w11
 
     // ---- Synchronizers: snap bit, plus the board switches and keys for display
@@ -100,46 +112,101 @@ module hmi_status #(
         end
     endgenerate
 
-    // ---- Counters ----
+    // ---- Page select (quasi-static, from the PC) ----
+    wire [3:0] page;
+    generate
+        for (g = 0; g < 4; g = g + 1) begin : g_pg
+            sync_2ff u_s (.clk(clk), .rst(rst), .d(page_async[g]), .q(page[g]));
+        end
+    endgenerate
+
+    // ---- Counters (frozen while the snapshot is copied, see above) ----
     reg  fifo_sticky_d = 1'b0;
     always @(posedge clk) fifo_sticky_d <= rst ? 1'b0 : rx_fifo_sticky;
     wire ovf_ev = fb_overflow | (rx_fifo_sticky & ~fifo_sticky_d);
 
     wire [N_CNT-1:0] ev = {ovf_ev, tx_late, line_missing, udp_drop, ip_err, rx_err,
                            size_err, mac_drop, fcs_err, frame_ok, line_sent};
+    reg  [3:0]       pend [0:N_CNT-1];       // events held during the copy (<= 15: one per clock)
+    reg  [3:0]       cpy  = 4'd0;            // word being copied (0 .. 14)
+    reg              copying = 1'b0;
     reg  [31:0] cnt [0:N_CNT-1];
+    reg  [4:0]  add;
+    reg  [32:0] sum;
     integer i;
-    initial for (i = 0; i < N_CNT; i = i + 1) cnt[i] = 32'd0;
+    initial for (i = 0; i < N_CNT; i = i + 1) begin cnt[i] = 32'd0; pend[i] = 4'd0; end
     always @(posedge clk) begin
         for (i = 0; i < N_CNT; i = i + 1) begin
-            if (rst || !clear_n)                   cnt[i] <= 32'd0;
-            else if (ev[i] && cnt[i] != 32'hFFFF_FFFF) cnt[i] <= cnt[i] + 32'd1;
+            add = {4'd0, ev[i]} + {1'b0, pend[i]};
+            if (rst || !clear_n) begin
+                cnt[i]  <= 32'd0;
+                pend[i] <= 4'd0;
+            end else if (copying) begin
+                if (ev[i]) pend[i] <= pend[i] + 4'd1;
+            end else begin
+                // Events held during the copy plus the one now, saturating
+                // (a carry out of the 32-bit add means it would pass 2^32-1)
+                sum = {1'b0, cnt[i]} + {28'd0, add};
+                cnt[i]  <= sum[32] ? 32'hFFFF_FFFF : sum[31:0];
+                pend[i] <= 4'd0;
+            end
         end
     end
 
-    // ---- Snapshot ----
+    // ---- Snapshot copy into the RAM ----
     reg       snap_d = 1'b0;
+    reg       again  = 1'b0;               // snap toggled again during a copy
+    reg [1:0] settle = 2'd0;               // after reset: let snap_s settle, take nothing
     reg [7:0] seq    = 8'd0;
-    wire      take   = snap_s ^ snap_d;
+    wire      take   = (snap_s ^ snap_d) && (settle == 2'd3);
     wire [3:0] flags = {SDRAM_MODE != 0, pll_locked, link_clk_ok, link_up};
-    wire [7:0] seq_n = seq + 8'd1;
+
+    reg [31:0] word;
+    always @* begin
+        case (cpy)
+            4'd0:    word = {frame_id, flags, HMI_VERSION, seq};
+            4'd12:   word = {lat_avg_us, tput_x10};
+            4'd13:   word = {lat_max_us, lat_min_us};
+            4'd14:   word = {leds, key, sw_phys, sw_used};
+            default: word = cnt[cpy - 4'd1];
+        endcase
+    end
+
+    reg [31:0] snap_mem [0:15];
+    integer j;
+    initial for (j = 0; j < 16; j = j + 1) snap_mem[j] = 32'd0;
+    always @(posedge clk) if (copying) snap_mem[cpy] <= word;
+
+    reg [31:0] rd_word = 32'd0;
+    reg [3:0]  rd_page = 4'd0;
+    always @(posedge clk) begin
+        rd_word <= snap_mem[page];
+        rd_page <= page;
+        probe   <= {rd_page, rd_word};
+    end
 
     always @(posedge clk) begin
         if (rst) begin
-            snap_d <= snap_s;              // no snapshot for a level left over from before reset
-            seq    <= 8'd0;
+            snap_d  <= snap_s;             // no snapshot for a level left over from before reset
+            seq     <= 8'd0;
+            copying <= 1'b0;
+            cpy     <= 4'd0;
+            again   <= 1'b0;
+            settle  <= 2'd0;
         end else begin
             snap_d <= snap_s;
-            if (take) begin
-                seq <= seq_n;
-                probe <= {
-                    {leds, key, sw_phys, sw_used},                       // w14
-                    {lat_max_us, lat_min_us},                            // w13
-                    {lat_avg_us, tput_x10},                              // w12
-                    cnt[10], cnt[9], cnt[8], cnt[7], cnt[6], cnt[5],     // w11 .. w6
-                    cnt[4],  cnt[3], cnt[2], cnt[1], cnt[0],             // w5  .. w1
-                    {frame_id, flags, HMI_VERSION, seq_n}                // w0
-                };
+            // The snap bit passes 2 flip-flops that were just reset: a level
+            // the PC left toggled before the reset is not a new request.
+            if (settle != 2'd3) settle <= settle + 2'd1;
+            if (copying) begin
+                if (take) again <= 1'b1;
+                if (cpy == 4'd14) copying <= 1'b0;
+                else              cpy <= cpy + 4'd1;
+            end else if (take || again) begin
+                again   <= 1'b0;
+                seq     <= seq + 8'd1;     // w0 (copied first) carries the new number
+                cpy     <= 4'd0;
+                copying <= 1'b1;
             end
         end
     end
