@@ -16,7 +16,7 @@ module tb_stats_display;
     stats_display dut (.clk(clk), .rst(rst), .frame_ok(frame_ok), .fcs_err(fcs), .mac_drop(mac), .size_err(size),
         .rx_err(rxe), .ip_err(ipe), .udp_drop(udp), .link_up(link), .tx_active(txa),
         .link_clk_ok(lclk), .line_missing(miss), .tx_late(late), .rx_overflow(ovf),
-        .tput_bcd(20'h00090), .lat_bcd(20'h00031), .disp_sel(sel), .clear(clear),
+        .tput_x10(16'd90), .lat_avg_us(16'd31), .disp_sel(sel), .clear(clear),
         .HEX0(H0), .HEX1(H1), .HEX2(H2), .HEX3(H3), .HEX4(H4), .HEX5(H5), .LEDR(LEDR));
 
     function integer dig(input [6:0] s);
@@ -35,7 +35,7 @@ module tb_stats_display;
     task pulse_ok(input integer n); for (i = 0; i < n; i = i + 1) begin @(negedge clk); frame_ok = 1; @(negedge clk); frame_ok = 0; end endtask
     task check(input [1:0] s, input integer exp_v);
         begin
-            @(negedge clk); sel = s; repeat (3) @(negedge clk);
+            @(negedge clk); sel = s; repeat (40) @(negedge clk);   // sequential converter: <= 36 clocks
             if (shown(0) !== exp_v) begin errors = errors + 1; $display("ERROR mode %0d shows %0d, expected %0d", s, shown(0), exp_v); end
             else $display("  mode %0d shows %0d", s, exp_v);
         end
@@ -63,7 +63,9 @@ module tb_stats_display;
         @(negedge clk);
         if (LEDR[7:4] !== 4'b1110) begin errors = errors + 1; $display("ERROR diag LEDs after pulses %b", LEDR[7:4]); end
         lclk = 1;
-        repeat (2500010) @(posedge clk);
+        repeat (2400000) @(posedge clk);              // 48 ms: still held (hold is 48.5 to 49.8 ms)
+        if (LEDR[3] !== 1 || LEDR[2] !== 1 || LEDR[7:5] !== 3'b111) begin errors = errors + 1; $display("ERROR LEDs released too early %b", LEDR); end
+        repeat (100010) @(posedge clk);
         if (LEDR[3] !== 0 || LEDR[2] !== 0) begin errors = errors + 1; $display("ERROR LEDs not released after hold"); end
         if (LEDR[7:4] !== 4'b0001) begin errors = errors + 1; $display("ERROR diag LEDs not released after hold %b", LEDR[7:4]); end
         @(negedge clk); clear = 0; @(negedge clk); clear = 1;

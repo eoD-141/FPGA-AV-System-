@@ -173,7 +173,6 @@ module top #(
     wire [31:0] timestamp, latency;
     wire        latency_valid;
     wire [15:0] tput_x10, lat_avg_us, lat_min_us, lat_max_us;
-    wire [19:0] tput_bcd, lat_bcd;
     wire [7:0]  HEX0, HEX1, HEX2, HEX3, HEX4, HEX5;   // stats_display, DE10-Lite style
     wire [9:0]  LEDR;                                 // the DE10-Lite's 10 LED signals (PC dashboard)
     wire        ev_byte, ev_fcs, ev_mac, ev_size, ev_rx, link_up;
@@ -187,7 +186,7 @@ module top #(
     perf_monitor u_perf (
         .clk(clk_sys), .rst(rst_sys), .rx_byte(ev_byte), .latency(latency), .latency_valid(latency_valid),
         .timestamp(timestamp), .tput_x10(tput_x10), .lat_avg_us(lat_avg_us), .lat_min_us(lat_min_us),
-        .lat_max_us(lat_max_us), .tput_bcd(tput_bcd), .lat_bcd(lat_bcd));
+        .lat_max_us(lat_max_us));
 
     stats_display u_stats (
         .clk(clk_sys), .rst(rst_sys), .frame_ok(frame_ok), .fcs_err(ev_fcs), .mac_drop(ev_mac),
@@ -195,7 +194,7 @@ module top #(
         .link_up(link_up), .tx_active(tx_active),
         .link_clk_ok(link_clk_ok), .line_missing(line_missing), .tx_late(late),
         .rx_overflow(fifo_overflow | fb_overflow),
-        .tput_bcd(tput_bcd), .lat_bcd(lat_bcd),
+        .tput_x10(tput_x10), .lat_avg_us(lat_avg_us),
         .disp_sel(disp_sel), .clear(clear_n),
         .HEX0(HEX0), .HEX1(HEX1), .HEX2(HEX2), .HEX3(HEX3), .HEX4(HEX4), .HEX5(HEX5), .LEDR(led_stats));
 

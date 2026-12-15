@@ -11,14 +11,19 @@
 //   10  "t" throughput, Mbps with one decimal (e.g. 9.0)
 //   11  "L" average latency in microseconds
 // LEDs: 0 link up, 1 sending, 2 receiving, 3 any error; 1-3 are held for
-// LED_HOLD_CLKS (2 500 000 clocks = 50 ms) after each event so they are
-// visible. LEDR9-8 repeat disp_sel. Segments are active low (bit 7 = dot).
+// about LED_HOLD_CLKS (2 500 000 clocks = 50 ms) after each event so they
+// are visible: one shared 2^16-clock tick (1.31 ms) and a 6-bit count per
+// LED, loaded with LED_HOLD_CLKS >> 16 = 38 ticks, so the hold is 48.5 to
+// 49.8 ms. (Six 22-bit counters, one per LED, did not fit the EP4CE6.) LEDR9-8 repeat disp_sel. Segments are active low (bit 7 = dot).
 // Diagnostic LEDs (the card leaves LEDR7-4 free; added for board bring-up):
 //   4 link clock present (mii_rx), 5 a line went missing (udp_ip_rx),
 //   6 the sender skipped a line slot (line_scheduler late),
 //   7 a receive FIFO overflowed (mii_rx or the SDRAM write FIFO).
 // 5-7 are held like 1-3. 4, 6 and 7 should stay off/on as named in normal
 // use; 5 flickers only when frames are lost (for example with SW4 up).
+// Digits: the binary value of the chosen mode goes through ONE sequential
+// converter (bin2bcd16, 17 clocks per conversion), so a new value or mode
+// reaches the HEX outputs within about 36 clocks (under 1 us).
 // All inputs must be in clk_sys (disp_sel and clear synchronized by top.v).
 // ============================================================================
 module stats_display (
@@ -37,8 +42,8 @@ module stats_display (
     input  wire        line_missing,
     input  wire        tx_late,
     input  wire        rx_overflow,
-    input  wire [19:0] tput_bcd,                  // perf_monitor: Mbps x 10, 5 digits
-    input  wire [19:0] lat_bcd,                   // perf_monitor: average latency in us
+    input  wire [15:0] tput_x10,                  // perf_monitor: Mbps x 10
+    input  wire [15:0] lat_avg_us,                // perf_monitor: average latency in us
     input  wire [1:0]  disp_sel,
     input  wire        clear,                     // KEY1, active low
     output wire [7:0]  HEX0, HEX1, HEX2, HEX3, HEX4, HEX5,
@@ -59,18 +64,27 @@ module stats_display (
         end
     end
 
-    // ---- LED stretchers ----
-    reg [21:0] hold_tx = 0, hold_rx = 0, hold_err = 0, hold_miss = 0, hold_late = 0, hold_ovf = 0;
+    // ---- LED stretchers (shared tick, see the header) ----
+    localparam [5:0] HOLD_TICKS = LED_HOLD_CLKS >> 16;
+    reg  [15:0] pre = 16'd0;
+    reg         tick = 1'b0;
+    reg  [5:0]  hold_tx = 0, hold_rx = 0, hold_err = 0, hold_miss = 0, hold_late = 0, hold_ovf = 0;
+    function [5:0] stretch(input ev, input [5:0] h, input tk);
+        stretch = ev ? HOLD_TICKS : ((tk && h != 0) ? h - 6'd1 : h);
+    endfunction
     always @(posedge clk) begin
         if (rst) begin
+            pre <= 16'd0; tick <= 1'b0;
             hold_tx <= 0; hold_rx <= 0; hold_err <= 0; hold_miss <= 0; hold_late <= 0; hold_ovf <= 0;
         end else begin
-            hold_miss <= line_missing ? LED_HOLD_CLKS[21:0] : (hold_miss != 0 ? hold_miss - 1'b1 : 22'd0);
-            hold_late <= tx_late      ? LED_HOLD_CLKS[21:0] : (hold_late != 0 ? hold_late - 1'b1 : 22'd0);
-            hold_ovf  <= rx_overflow  ? LED_HOLD_CLKS[21:0] : (hold_ovf  != 0 ? hold_ovf  - 1'b1 : 22'd0);
-            hold_tx  <= tx_active    ? LED_HOLD_CLKS[21:0] : (hold_tx  != 0 ? hold_tx  - 1'b1 : 22'd0);
-            hold_rx  <= frame_ok     ? LED_HOLD_CLKS[21:0] : (hold_rx  != 0 ? hold_rx  - 1'b1 : 22'd0);
-            hold_err <= (n_err != 0) ? LED_HOLD_CLKS[21:0] : (hold_err != 0 ? hold_err - 1'b1 : 22'd0);
+            pre  <= pre + 16'd1;
+            tick <= (pre == 16'hFFFF);
+            hold_miss <= stretch(line_missing, hold_miss, tick);
+            hold_late <= stretch(tx_late,      hold_late, tick);
+            hold_ovf  <= stretch(rx_overflow,  hold_ovf,  tick);
+            hold_tx   <= stretch(tx_active,    hold_tx,   tick);
+            hold_rx   <= stretch(frame_ok,     hold_rx,   tick);
+            hold_err  <= stretch(n_err != 0,   hold_err,  tick);
         end
     end
     assign LEDR[0]   = link_up;
@@ -84,27 +98,27 @@ module stats_display (
     assign LEDR[9:8] = disp_sel;
 
     // ---- Digits ----
-    // The digits are registered (one clock late, invisible on the display):
-    // counter -> double dabble -> mode mux -> blanking -> segments in one clock
-    // was the longest clk_sys path in Quartus.
-    wire [19:0] good_bcd_c, errs_bcd_c;
-    reg  [19:0] good_bcd = 20'd0, errs_bcd = 20'd0;
-    bin2bcd16 u_bg (.bin(good), .bcd(good_bcd_c));
-    bin2bcd16 u_be (.bin(errs), .bcd(errs_bcd_c));
+    // Only the chosen reading is converted (one bin2bcd16 instead of four).
+    reg  [15:0] bin = 16'd0;
+    wire [19:0] d;          // 5 digits to show
     always @(posedge clk) begin
-        good_bcd <= good_bcd_c;
-        errs_bcd <= errs_bcd_c;
+        case (disp_sel)
+            2'd0:    bin <= good;
+            2'd1:    bin <= errs;
+            2'd2:    bin <= tput_x10;
+            default: bin <= lat_avg_us;
+        endcase
     end
+    bin2bcd16 u_bcd (.clk(clk), .bin(bin), .bcd(d));
 
-    reg [19:0] d;           // 5 digits to show
     reg [4:0]  min_digits;  // digits never blanked (2 for "x.y")
     reg [6:0]  letter;
     always @(*) begin
         case (disp_sel)
-            2'd0:    begin d = good_bcd; min_digits = 5'b00001; letter = 7'b1000010; end // G
-            2'd1:    begin d = errs_bcd; min_digits = 5'b00001; letter = 7'b0000110; end // E
-            2'd2:    begin d = tput_bcd; min_digits = 5'b00011; letter = 7'b0000111; end // t
-            default: begin d = lat_bcd;  min_digits = 5'b00001; letter = 7'b1000111; end // L
+            2'd0:    begin min_digits = 5'b00001; letter = 7'b1000010; end // G
+            2'd1:    begin min_digits = 5'b00001; letter = 7'b0000110; end // E
+            2'd2:    begin min_digits = 5'b00011; letter = 7'b0000111; end // t
+            default: begin min_digits = 5'b00001; letter = 7'b1000111; end // L
         endcase
     end
 
