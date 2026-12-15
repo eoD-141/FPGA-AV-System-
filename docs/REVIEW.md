@@ -1,5 +1,7 @@
 # Design review, 9 Dec 2026
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). This review (9 Dec) was of the DE10-Lite build. Current state: [STATUS.md](STATUS.md), pins and wiring: [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md), figures: [PERFORMANCE.md](PERFORMANCE.md).
+
 Scope: every file in `rtl/` (both `SDRAM_MODE` builds and the two test tops), checked by simulation, two lint tools and reading the code.
 
 ## 1. What was run

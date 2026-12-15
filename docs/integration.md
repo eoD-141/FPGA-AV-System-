@@ -1,5 +1,7 @@
 # Integration guide: build, program and test
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). This guide was written for the DE10-Lite; its pin, header and Quartus project names are historical. Current state: [STATUS.md](STATUS.md), pins and wiring: [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md), figures: [PERFORMANCE.md](PERFORMANCE.md).
+
 **Owner:** Omar · **Written for:** Eyad (integration lead until 11 Dec) and anyone building the design.
 **Handbook:** Sections 8.6 (interfaces), 8.7 (clocks) and 8.8 (pins).
 

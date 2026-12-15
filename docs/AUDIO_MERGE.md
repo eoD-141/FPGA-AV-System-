@@ -152,6 +152,8 @@ Each task says what "done" means.
 >
 > The "was" figures are the video-only build in `docs/STATUS.md` item 7
 > (main at 5ed65fa). Audio adds about 1,100 LEs and 6 M9K blocks.
+>
+> **15 Dec 2026, Cyclone IV:** the merged design (audio included) compiles for the EP4CE6E22C8 with timing met: 5,943 of 6,272 LEs. See [PERFORMANCE.md](PERFORMANCE.md). The MAX 10 figures in this note are historical.
 
 1. **`project_params.vh`**: add `localparam [15:0] UDP_PORT_AUDIO = 16'd5001;`.
 

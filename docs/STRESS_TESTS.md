@@ -1,5 +1,7 @@
 # Error and stress tests, 10 Dec 2026
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). These tests (10 Dec) ran on the DE10-Lite build; the simulation results still hold, the Quartus figures are historical. Current state: [STATUS.md](STATUS.md), pins and wiring: [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md), figures: [PERFORMANCE.md](PERFORMANCE.md).
+
 This round looked for faults that the module testbenches don't reach: random damage on the cable, resets at awkward moments, frames arriving at their own pace, a sender that can't keep up, and bad requests to the PC dashboard. It does not repeat `docs/REVIEW.md`. Everything here was run in simulation with Icarus Verilog 12.0, Verilator 5.020 and Yosys 0.33. Nothing was run on a board. The branch was compiled in Quartus afterwards (section 7).
 
 ## 1. Result

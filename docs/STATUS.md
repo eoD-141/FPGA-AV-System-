@@ -2,14 +2,22 @@
 
 > **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). Pin names, Quartus project names and resource numbers below that refer to the DE10-Lite are historical; see [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md).
 
+## Current state (15 Dec 2026)
+
+- **Simulation:** `bash scripts/run_all_tests.sh` gives **35 passed, 0 failed** (Icarus Verilog 12.0). `bash scripts/run_audio_tests.sh` gives 12 checks; its 10 short ones passed on 15 Dec. The two `tb_audio_link` runs last passed with PR 5, and no file they compile has changed since then.
+- **Quartus (Prime Lite 25.1std, EP4CE6E22C8):** both revisions compile with 0 errors and 0 critical warnings, and timing is met at every corner. `av_system` uses 5,943 of 6,272 LEs (95%), 13 of 30 M9K blocks and 14 of 30 multipliers. `sdram_test` uses 397 LEs. Fmax per clock, per-block use and the link figures are in [PERFORMANCE.md](PERFORMANCE.md).
+- **Boards:** not tested yet. Run `sdram_test` first, then `av_system`. See section 4 of [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md).
+
+The sections below record how the modules were built and checked on the DE10-Lite.
+
 Every module in the hand-off document (v2.2, Section 2) now exists in `rtl/` and has a self-checking testbench in `tb/`. One command runs them all:
 
 ```bash
-bash scripts/run_all_tests.sh          # all 28 checks, about 5 minutes on 4 cores (JOBS=n to change)
+bash scripts/run_all_tests.sh          # all 35 checks, then the audio tests (JOBS=n to change)
 bash scripts/run_all_tests.sh quick    # skips the long display, system and frame-buffer soak tests
 ```
 
-Last result (Icarus Verilog 12.0, 10 Dec): **30 passed, 0 failed**. The error and stress tests added on 10 Dec are described in `docs/STRESS_TESTS.md`; the review of Omar's wave 1 files (two more tests) in `docs/WAVE1_REVIEW.md`.
+Last result (Icarus Verilog 12.0, 15 Dec): **35 passed, 0 failed**. The error and stress tests added on 10 Dec are described in `docs/STRESS_TESTS.md`; the review of Omar's wave 1 files (two more tests) in `docs/WAVE1_REVIEW.md`.
 
 ## Modules, owners and PASS lines
 
@@ -28,7 +36,7 @@ Last result (Icarus Verilog 12.0, 10 Dec): **30 passed, 0 failed**. The error an
 | mii_tx | Zeyad | tb_tx_link (mac_tx → mii_tx → mii_rx → mac_rx) | `tb_tx_link: errors=0 -> PASS` |
 | pll | Zeyad | used in tb_top_loopback (simulation model) | see "Not yet checked" |
 | error_injector | Mahmoud | tb_error_injector (off, 1 in 10, 1 in 1) | `tb_error_injector: errors=0 -> PASS` |
-| stats_display | Mahmoud | tb_stats_display | `tb_stats_display: errors=0 -> PASS` |
+| stats_display, bin2bcd16 | Mahmoud | tb_stats_display, tb_bin2bcd16 (all 65,536 inputs) | `tb_stats_display: errors=0 -> PASS`, `tb_bin2bcd16: errors=0 -> PASS` |
 | perf_monitor | Mahmoud | tb_perf_monitor | `tb_perf_monitor: errors=0 -> PASS` |
 | vga_timing | Adham | tb_vga_timing | `tb_vga_timing: 2 frames of 800 x 525 clocks, errors=0 -> PASS` |
 | frame_buffer_rx | Adham | tb_frame_buffer_rx (order, no tearing, 4x scaling, link down, test mode) | `tb_frame_buffer_rx: errors=0 -> PASS` |
@@ -45,9 +53,9 @@ Last result (Icarus Verilog 12.0, 10 Dec): **30 passed, 0 failed**. The error an
 
 The pictures from `tb_video_source` (bars, gradient, square, stored image) are written to `sim/video_source_*.png`.
 
-## Not yet checked (needs Quartus or a board)
+## History: DE10-Lite checks (before the board change)
 
-`quartus/video_stream.qpf` now compiles in Quartus Prime Lite 25.1std (see item 1). Before the first board test:
+`quartus/video_stream.qpf` (since removed) compiled in Quartus Prime Lite 25.1std (see item 1). Before the first board test:
 
 1. **Quartus compile: done** (Quartus Prime Lite 25.1std.0, 10M50DAF484C7G). 0 errors; all slacks positive at every corner (Slow 1200mV 85C worst: setup +1.591 ns on clk_sys, hold +0.241 ns); Report Unconstrained Paths all 0. Two fixes were needed: `GPIO[20]` (clk_eth_rx) is put on a global clock network in the .qsf, because it is not a dedicated clock pin and local routing gave a -0.252 ns hold violation inside mii_rx; and `top.sdc` only puts PLL c2/c3 in a clock group when they exist (top.v does not use them yet, so Quartus removes them). Clock names are `u_pll|altpll_component|auto_generated|pll1|clk[n]`, which the wildcards match.
 2. **PLL (Zeyad): done.** `DRAM_CLK_PHASE_PS` = -3000 ps (DRAM_CLK leads clk_sdram by 3 ns at 100 MHz). Source: Intel's University Program "System and SDRAM Clocks" IP shipped with Quartus 25.1std, set for MAX 10 / DE10-Lite: `ip/altera/university_program/clocks/altera_up_altpll/altera_up_altpll_hw.tcl` lines 333-340 (100 MHz, `PHASE_SHIFT -3000`), applied to its SDRAM clock output in `hdl/altera_up_altpll.v` line 149. Terasic's own demo (`DE10_LITE_SDRAM_RTL_Test.par`) was not opened; if a teammate has the System CD, compare its PLL with this value.

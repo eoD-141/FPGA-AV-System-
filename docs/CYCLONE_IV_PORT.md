@@ -106,19 +106,19 @@ so use DIP1 and DIP2 for the settings and leave DIP3 and DIP4 OFF.
   DE10-Lite. DRAM_CLK is on pin 43, which is not a dedicated PLL clock-out
   pin on this board, so the delay differs. Run the `sdram_test` revision first;
   if it fails, sweep the phase.
-- Resource use and timing: the DE10-Lite build used 6,559 LEs (6,894 with the
-  SDRAM frame buffer). The EP4CE6 has 6,272. The changes above remove the image
-  ROM, the six-digit display and most of the probe; the Quartus fit report is
-  the only reliable number.
-  First EP4CE6 compile (2026-12-15, Quartus 25.1std Lite): did not fit, 6,353
-  combinational nodes for 6,272 (Error 170011). Trimmed after that, with no
-  change to what the board does: the four combinational BCD converters became
-  one sequential converter in `stats_display` (`perf_monitor` no longer
-  outputs digits), and the six 22-bit LED hold counters became 6-bit counts of
-  one shared 1.31 ms tick. Yosys estimate (4-input LUTs, multipliers left
-  out): 8,875 before, 8,085 after, about 790 fewer. Not yet confirmed in Quartus.
-  If it still does not fit, add
-  `set_global_assignment -name OPTIMIZATION_MODE "AGGRESSIVE AREA"` to
-  `quartus/av_system.qsf` (this can cost timing slack; check the timing report).
+- Resource use and timing: **done** (Quartus Prime Lite 25.1std, 15 Dec 2026).
+  The first EP4CE6 compile did not fit: it had 6,353 combinational nodes for
+  6,272 (Error 170011). PR 6 trimmed the design without changing what the
+  board does. The four combinational BCD converters became one sequential
+  converter in `stats_display`, and the six 22-bit LED hold counters became
+  6-bit counts of one shared 1.31 ms tick.
+  Result: `av_system` uses 5,943 of 6,272 LEs (95%), 13 of 30 M9K blocks and
+  14 of 30 9-bit multipliers. Every clock has positive setup and hold slack at
+  every corner (worst setup +1.065 ns on the SDRAM clock pin, worst hold
+  +0.135 ns on clk_sys). There were 0 errors and 0 critical warnings.
+  `sdram_test` uses 397 LEs and also meets timing.
+  The `OPTIMIZATION_MODE "AGGRESSIVE AREA"` setting was tried and made the
+  design slightly larger (5,970 LEs), so it is not used.
+  All figures, including the per-block table, are in [PERFORMANCE.md](PERFORMANCE.md).
 - The audio board tests (`quartus/audio_tests/`) are retargeted with wrapper
   tops in `rtl/test/rz_audio_tests.v`.
