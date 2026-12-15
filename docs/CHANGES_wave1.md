@@ -1,5 +1,7 @@
 # Wave 1, row 8 (Omar): what is in this package
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). This file records a DE10-Lite-era hand-over. Current state: [STATUS.md](STATUS.md), pins and wiring: [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md), figures: [PERFORMANCE.md](PERFORMANCE.md).
+
 All four testbenches print PASS (Icarus Verilog 12; same commands as docs/integration.md, Part B).
 
 ## Changed: files that were already done

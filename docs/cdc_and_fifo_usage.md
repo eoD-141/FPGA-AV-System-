@@ -1,5 +1,7 @@
 # Clock-domain crossing: how to use the shared modules
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). The clock-crossing rules here still apply; DE10-Lite pin names are historical. Current state: [STATUS.md](STATUS.md), pins and wiring: [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md), figures: [PERFORMANCE.md](PERFORMANCE.md).
+
 **Owner:** Omar · **Applies to:** everyone · **Handbook:** Sections 3.9 and 8.7
 
 The design has six clocks. Any signal that is made by a register on one clock and read by a register on another clock is a **clock-domain crossing (CDC)**. If you get it wrong, it can pass every simulation and still fail on the board a few times a minute. These rules make it impossible to get wrong if you follow them exactly.

@@ -3,22 +3,19 @@ Verilog design that streams video and audio together between two RZ-EasyFPGA A2.
 
 There is no soft processor, no PHY chip and no PC in the data path. Every protocol layer is implemented as hardware logic on the FPGA. The video part comes from [Video-Stream-Transmission-Between-FPGAs-](https://github.com/eoD-141/Video-Stream-Transmission-Between-FPGAs-) and the audio part from [FPGA-Real-Time-Audio-Video-Setup](https://github.com/YusufAlghoneimy/FPGA-Real-Time-Audio-Video-Setup). Both were built and tested separately and are now in this repository side by side.
 
-## Status
+## Status (15 Dec 2026)
 
-| Part | Where | State |
-|---|---|---|
-| Audio: mic, packets, loss concealment, jitter buffer, DAC | `rtl/audio/`, `tb/audio/`, `quartus/audio_tests/` | done and tested in simulation (`bash scripts/run_audio_tests.sh`) |
-| Video and the Ethernet/UDP link | `rtl/`, `tb/`, `constraints/`, `quartus/`, `hmi/` | imported from the video repository (history kept); tested in simulation (`bash scripts/run_all_tests.sh`), see [docs/STATUS.md](docs/STATUS.md) |
-| Merge: UDP port 5001 for audio, `link_arbiter`, `udp_ip_rx` audio outputs, `top.v` | `rtl/link_arbiter.v`, `rtl/udp_ip_tx.v`, `rtl/udp_ip_rx.v`, `rtl/top.v` | done, tested in simulation and compiled in Quartus 25.1 with timing met (tasks 1 to 7 and 9 of [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md)); board test still to do |
+| Part | State |
+|---|---|
+| Video, Ethernet/UDP link, audio, PC dashboard | written and tested in simulation: 35 of 35 video and link checks pass (`bash scripts/run_all_tests.sh`), and so do the audio checks (`bash scripts/run_audio_tests.sh`) |
+| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,943 of 6,272 logic elements (95%) |
+| Boards | not tested yet: run the `sdram_test` revision first, then `av_system` ([docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md), section 4) |
 
-Audio and video will share one link of six jumper wires: the same MAC and IP
-addresses, UDP port 5000 for video and 5001 for audio. Video lines go first;
-audio packets (80 samples of 24 bits, the same 240 bytes as a video line)
-fill the gaps between them.
+Resource use, Fmax per clock, link bandwidth and latency are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Per-module test results are in [docs/STATUS.md](docs/STATUS.md).
+
+Audio and video share one link: the same MAC and IP addresses, UDP port 5000 for video and 5001 for audio. Video lines go first, and audio packets fill the gaps between them. An audio packet holds 80 samples of 24 bits, which is the same 240 bytes as a video line.
 
 ![Wiring](docs/images/wiring_av.png)
-
-The sections below describe the video and link design as imported.
 
 ## Features
 
@@ -28,18 +25,23 @@ The sections below describe the video and link design as imported.
 - Store-and-forward receiver: a damaged line never reaches the screen
 - Triple-buffered frame store in SDRAM for tear-free display
 - On-chip video sources: colour bars, gradient, bouncing square and flat grey
+- Live audio: I2S microphone to I2S DAC over the same link, with a jitter buffer, clock-drift tracking and lost-packet concealment
 - Built-in error injection and on-board throughput, latency and error counters
+- PC dashboard over the USB-Blaster cable (no extra wiring)
 
 ## Specifications
 
 | Parameter | Value |
 |---|---|
 | Video | 160×120, 12-bit RGB, 30 fps |
+| Audio | 24-bit mono, 48.8 kHz (INMP441 mic in, PCM5102A DAC out), about 8 ms mic to speaker (calculated) |
 | Display | 640×480 VGA @ ~60 Hz (4× upscaled), 1 bit per colour with ordered dithering |
 | Link | 4-bit MII @ 25 MHz (100 Mbps), forwarded clock |
-| Frame | 294 bytes: Ethernet + IPv4 + UDP + 8-byte video header + 240 bytes of pixels + FCS |
-| Bandwidth | ~9 Mbps on the wire (~9% utilisation) |
-| Latency | ~30 µs per line, sender to receiver buffer |
+| Frame | 294 bytes: Ethernet + IPv4 + UDP + 8-byte header + 240 bytes of pixels or audio + FCS |
+| Bandwidth | 10.6 Mbps on the wire (10.6% of the link): video 9.0 Mbps, audio 1.5 Mbps; the link tops out at 96 Mbps |
+| Latency | about 31 µs per video line, sender to receiver buffer (loopback simulation) |
+| Resources | 5,943 of 6,272 logic elements (95%), 13 of 30 M9K blocks, 14 of 30 9-bit multipliers |
+| Clocks | 50 MHz system, 100 MHz SDRAM, 25 MHz link and VGA; every clock meets timing ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | Target | Intel Cyclone IV E `EP4CE6E22C8` (RZ-EasyFPGA A2.2); ported from the DE10-Lite, see [docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md) |
 
 ## Architecture
@@ -47,10 +49,14 @@ The sections below describe the video and link design as imported.
 ```mermaid
 flowchart LR
     subgraph TX["Sender"]
-        A[Video source] --> B[UDP/IP TX] --> C[MAC TX<br/>CRC-32] --> D[Error injector] --> E[MII TX]
+        A[Video source] --> K[Link arbiter<br/>video first]
+        M[Mic, I2S] --> N[Audio packets] --> K
+        K --> B[UDP/IP TX] --> C[MAC TX<br/>CRC-32] --> D[Error injector] --> E[MII TX]
     end
     subgraph RX["Receiver"]
-        F[MII RX] --> G[MAC RX<br/>FCS check] --> H[UDP/IP RX<br/>header checks] --> I[Triple frame buffer] --> J[VGA]
+        F[MII RX] --> G[MAC RX<br/>FCS check] --> H[UDP/IP RX<br/>header checks]
+        H -- port 5000 --> I[Triple frame buffer<br/>in SDRAM] --> J[VGA]
+        H -- port 5001 --> P[Jitter buffer] --> Q[DAC, I2S]
     end
     E -- "P1 header · 4 data + enable + clock" --> F
 ```
@@ -85,15 +91,15 @@ docs/               Specifications, results, the audio merge guide and wiring
 ### Requirements
 
 - Intel Quartus Prime Lite Edition 25.1 with Cyclone IV device support (`cyclone-25.1std.0.1129.qdz`)
-- Questa–Intel FPGA Starter Edition (simulation)
-- Python 3 with Pillow
+- Icarus Verilog 12 or newer and Python 3 with Pillow (simulation); Questa–Intel FPGA Starter Edition also works
+- An INMP441 microphone (board A) and a PCM5102A DAC (board B) for audio
 - Two RZ-EasyFPGA A2.2 boards and two VGA monitors (one board is enough for loopback)
 
 ### Build and program
 
-1. Open `quartus/av_system.qpf` and run **Compile** (revision `av_system`; the revision `sdram_test` checks the SDRAM alone).
-2. Confirm that the Timing Analyzer reports no negative slack.
-3. Program `output_files/*.sof` through the USB-Blaster.
+1. Open `quartus/av_system.qpf`. Compile the revision `sdram_test` first: it checks the SDRAM on its own (LED0 on, LED1 off means it passed).
+2. Compile the revision `av_system` (the full design), and confirm that the Timing Analyzer reports no negative slack.
+3. Program `output_files/*.sof` through the USB-Blaster. A .sof is lost at power-off; to keep the design in the board's flash, convert it to a .jic file (File > Convert Programming Files, EPCS16).
 
 ### Simulation
 
@@ -114,6 +120,12 @@ The link and audio pins, the wiring for two boards and for loopback, the control
 
 Every switch and key above can also be set from a PC, and every counter read live, through the USB-Blaster cable: run `python hmi/hmi_app.py` (or `hmi/start_hmi.bat`) on the PC with Quartus. `--demo` runs it without boards. See [hmi/README.md](hmi/README.md).
 
-## Status of the video part
+## More documents
 
-All video modules are written and pass their self-checking testbenches in simulation, including a full-design loopback (`bash scripts/run_all_tests.sh`). See [docs/STATUS.md](docs/STATUS.md) for every PASS line and the items still to check on hardware. The audio wiring and the steps to merge audio into this link are in [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md).
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): resources, Fmax, bandwidth, latency
+- [docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md): board pins, wiring, controls, LEDs, what changed from the DE10-Lite
+- [docs/STATUS.md](docs/STATUS.md): every module, its testbench and PASS line
+- [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md): how audio was merged into the link
+- [docs/STRESS_TESTS.md](docs/STRESS_TESTS.md), [docs/REVIEW.md](docs/REVIEW.md): error and stress tests, design review
+- [docs/cdc_and_fifo_usage.md](docs/cdc_and_fifo_usage.md), [docs/integration.md](docs/integration.md): clock crossings and the original integration guide
+- [hmi/README.md](hmi/README.md): PC dashboard

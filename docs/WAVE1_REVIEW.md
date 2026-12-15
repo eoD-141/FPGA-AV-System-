@@ -1,5 +1,7 @@
 # Review of Omar's wave 1 files, 10 Dec 2026
 
+> **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). This review (10 Dec) predates the board change. Current state: [STATUS.md](STATUS.md), pins and wiring: [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md), figures: [PERFORMANCE.md](PERFORMANCE.md).
+
 Scope: the files that came in `omar_wave1.zip` (handbook rows 1 and 8): `project_params.vh`, `reset_sync`, `sync_2ff`, `async_fifo`, `mii_rx`, `mac_rx`, `frame_blaster`, `rx_test_top`, `rx_test_top.sdc`, their four testbenches, `make_test_frame.py`, `integration.md` and `cdc_and_fifo_usage.md`. The aim was to hold them to the same bar as the rest of `main`: `docs/REVIEW.md`, `docs/STRESS_TESTS.md` and the full test suite. Everything here was run in simulation (Icarus Verilog 12.0, Verilator 5.020). Quartus results are in section 5.
 
 ## 1. Result
