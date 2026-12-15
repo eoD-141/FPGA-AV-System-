@@ -110,5 +110,15 @@ so use DIP1 and DIP2 for the settings and leave DIP3 and DIP4 OFF.
   SDRAM frame buffer). The EP4CE6 has 6,272. The changes above remove the image
   ROM, the six-digit display and most of the probe; the Quartus fit report is
   the only reliable number.
+  First EP4CE6 compile (2026-12-15, Quartus 25.1std Lite): did not fit, 6,353
+  combinational nodes for 6,272 (Error 170011). Trimmed after that, with no
+  change to what the board does: the four combinational BCD converters became
+  one sequential converter in `stats_display` (`perf_monitor` no longer
+  outputs digits), and the six 22-bit LED hold counters became 6-bit counts of
+  one shared 1.31 ms tick. Yosys estimate (4-input LUTs, multipliers left
+  out): 8,875 before, 8,085 after, about 790 fewer. Not yet confirmed in Quartus.
+  If it still does not fit, add
+  `set_global_assignment -name OPTIMIZATION_MODE "AGGRESSIVE AREA"` to
+  `quartus/av_system.qsf` (this can cost timing slack; check the timing report).
 - The audio board tests (`quartus/audio_tests/`) are retargeted with wrapper
   tops in `rtl/test/rz_audio_tests.v`.

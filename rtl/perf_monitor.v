@@ -10,7 +10,8 @@
 // 3. Latency (udp_ip_rx, in clk_sys ticks): min, max and the average of 256
 //    samples (sum >> 8) per block of 256 frames; microseconds =
 //    (ticks * 1311) >> 16 (1311 / 65536 = 0.020004 ~ 1/50).
-// 4. Readings are converted to decimal digits with double dabble (bin2bcd16).
+// The decimal digits for the display are made in stats_display (one shared
+// converter, bin2bcd16), not here: four converters did not fit the EP4CE6.
 // ============================================================================
 module perf_monitor (
     input  wire        clk,                       // clk_sys
@@ -23,9 +24,7 @@ module perf_monitor (
     output reg  [15:0] tput_x10    = 16'd0,       // Mbps x 10
     output reg  [15:0] lat_avg_us  = 16'd0,
     output reg  [15:0] lat_min_us  = 16'd0,
-    output reg  [15:0] lat_max_us  = 16'd0,
-    output reg  [19:0] tput_bcd    = 20'd0,       // 5 digits of tput_x10 (one clock after it)
-    output reg  [19:0] lat_bcd     = 20'd0        // 5 digits of lat_avg_us (one clock after it)
+    output reg  [15:0] lat_max_us  = 16'd0
 );
     `include "project_params.vh"
 
@@ -96,14 +95,4 @@ module perf_monitor (
         end
     end
 
-    // ---- 4. Decimal digits ----
-    // bin2bcd16 is a deep chain of adders; its result is registered so that it
-    // does not add to the paths into stats_display's HEX registers.
-    wire [19:0] tput_bcd_c, lat_bcd_c;
-    bin2bcd16 u_bcd_t (.bin(tput_x10),   .bcd(tput_bcd_c));
-    bin2bcd16 u_bcd_l (.bin(lat_avg_us), .bcd(lat_bcd_c));
-    always @(posedge clk) begin
-        tput_bcd <= tput_bcd_c;
-        lat_bcd  <= lat_bcd_c;
-    end
 endmodule
