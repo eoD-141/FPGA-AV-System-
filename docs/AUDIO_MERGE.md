@@ -58,13 +58,11 @@ copied in next to it without any path changes.
 | `docs/AUDIO_MERGE.md` | this file |
 | `docs/images/wiring_av.png`, `.pdf` | wiring of both boards with the link, mic, DAC and monitor |
 
-The `rtl/audio` files are the tested copies from the audio repository.
-**Do not edit them here.** If an audio file needs a change, ask Yusuf (or
-change it in his repository first) and copy it again, so the two never
-drift apart.
+The `rtl/audio` files started as the tested copies from the audio
+repository. Since 16 Dec 2026 this repository is the only copy that is kept
+up to date (Eyad's decision), so they are edited here like any other RTL.
 
-**Local changes since the import** (they need copying back to the audio
-repository, or that copy will drift):
+**Changes since the import:**
 
 | Date | File | Change | Why |
 |---|---|---|---|
