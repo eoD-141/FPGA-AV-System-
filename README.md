@@ -3,12 +3,12 @@ Verilog design that streams video and audio together between two RZ-EasyFPGA A2.
 
 There is no soft processor, no PHY chip and no PC in the data path. Every protocol layer is implemented as hardware logic on the FPGA. The video part comes from [Video-Stream-Transmission-Between-FPGAs-](https://github.com/eoD-141/Video-Stream-Transmission-Between-FPGAs-) and the audio part from [FPGA-Real-Time-Audio-Video-Setup](https://github.com/YusufAlghoneimy/FPGA-Real-Time-Audio-Video-Setup). Both were built and tested separately and are now in this repository side by side.
 
-## Status (15 Dec 2026)
+## Status (16 Dec 2026)
 
 | Part | State |
 |---|---|
 | Video, Ethernet/UDP link, audio, PC dashboard | written and tested in simulation: 35 of 35 video and link checks pass (`bash scripts/run_all_tests.sh`), and so do the audio checks (`bash scripts/run_audio_tests.sh`) |
-| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,943 of 6,272 logic elements (95%) |
+| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,460 of 6,272 logic elements (87%) |
 | Boards | not tested yet: run the `sdram_test` revision first, then `av_system` ([docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md), section 4) |
 
 Resource use, Fmax per clock, link bandwidth and latency are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Per-module test results are in [docs/STATUS.md](docs/STATUS.md).
@@ -40,7 +40,7 @@ Audio and video share one link: the same MAC and IP addresses, UDP port 5000 for
 | Frame | 294 bytes: Ethernet + IPv4 + UDP + 8-byte header + 240 bytes of pixels or audio + FCS |
 | Bandwidth | 10.6 Mbps on the wire (10.6% of the link): video 9.0 Mbps, audio 1.5 Mbps; the link tops out at 96 Mbps |
 | Latency | about 31 µs per video line, sender to receiver buffer (loopback simulation) |
-| Resources | 5,943 of 6,272 logic elements (95%), 13 of 30 M9K blocks, 14 of 30 9-bit multipliers |
+| Resources | 5,460 of 6,272 logic elements (87%), 14 of 30 M9K blocks, 14 of 30 9-bit multipliers |
 | Clocks | 50 MHz system, 100 MHz SDRAM, 25 MHz link and VGA; every clock meets timing ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | Target | Intel Cyclone IV E `EP4CE6E22C8` (RZ-EasyFPGA A2.2); ported from the DE10-Lite, see [docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md) |
 

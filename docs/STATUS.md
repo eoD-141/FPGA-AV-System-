@@ -2,10 +2,10 @@
 
 > **Board change (December 2026):** the design now targets the RZ-EasyFPGA A2.2 (Cyclone IV E EP4CE6E22C8). Pin names, Quartus project names and resource numbers below that refer to the DE10-Lite are historical; see [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md).
 
-## Current state (15 Dec 2026)
+## Current state (16 Dec 2026)
 
 - **Simulation:** `bash scripts/run_all_tests.sh` gives **35 passed, 0 failed** (Icarus Verilog 12.0). `bash scripts/run_audio_tests.sh` gives 12 checks; its 10 short ones passed on 15 Dec. The two `tb_audio_link` runs last passed with PR 5, and no file they compile has changed since then.
-- **Quartus (Prime Lite 25.1std, EP4CE6E22C8):** both revisions compile with 0 errors and 0 critical warnings, and timing is met at every corner. `av_system` uses 5,943 of 6,272 LEs (95%), 13 of 30 M9K blocks and 14 of 30 multipliers. `sdram_test` uses 397 LEs. Fmax per clock, per-block use and the link figures are in [PERFORMANCE.md](PERFORMANCE.md).
+- **Quartus (Prime Lite 25.1std, EP4CE6E22C8):** both revisions compile with 0 errors and 0 critical warnings, and timing is met at every corner. `av_system` uses 5,460 of 6,272 LEs (87%), 14 of 30 M9K blocks and 14 of 30 multipliers (95% before the 16 Dec trim of `hmi_status` and `perf_monitor`). `sdram_test` uses 397 LEs. Fmax per clock, per-block use and the link figures are in [PERFORMANCE.md](PERFORMANCE.md).
 - **Boards:** not tested yet. Run `sdram_test` first, then `av_system`. See section 4 of [CYCLONE_IV_PORT.md](CYCLONE_IV_PORT.md).
 
 The sections below record how the modules were built and checked on the DE10-Lite.
