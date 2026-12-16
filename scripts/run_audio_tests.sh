@@ -26,6 +26,8 @@ run tb_i2s_clkgen       "$IV -o tb_i2s_clkgen.vvp $T/tb_i2s_clkgen.v $A/i2s_clkg
 run tb_i2s_rx           "$IV -o tb_i2s_rx.vvp $T/tb_i2s_rx.v $A/i2s_clkgen.v $A/i2s_rx.v"
 run tb_i2s_tx           "$IV -o tb_i2s_tx.vvp $T/tb_i2s_tx.v $A/i2s_clkgen.v $A/i2s_tx.v"
 run tb_playback         "$IV -o tb_playback.vvp $T/tb_playback.v $AUDIO"
+run tb_playback_fast    "$IV -P tb_playback.DRIFT_PPM=3000 -o tb_playback_fast.vvp $T/tb_playback.v $AUDIO"
+run tb_playback_slow    "$IV -P tb_playback.DRIFT_PPM=-3000 -o tb_playback_slow.vvp $T/tb_playback.v $AUDIO"
 run tb_mic_test         "$IV -o tb_mic_test.vvp $T/tb_mic_test.v $B/mic_test_top.v $B/reset_sync_n.v $AUDIO"
 run tb_dac_test         "$IV -o tb_dac_test.vvp $T/tb_dac_test.v $B/dac_test_top.v $B/reset_sync_n.v $AUDIO"
 run tb_audio_pkt_source "$IV -o tb_audio_pkt_source.vvp $T/tb_audio_pkt_source.v $A/sync_fifo.v $A/audio_pkt_source.v"
