@@ -8,7 +8,7 @@ There is no soft processor, no PHY chip and no PC in the data path. Every protoc
 | Part | State |
 |---|---|
 | Video, Ethernet/UDP link, audio, PC dashboard | written and tested in simulation: 35 of 35 video and link checks pass (`bash scripts/run_all_tests.sh`), and so do the audio checks (`bash scripts/run_audio_tests.sh`) |
-| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,460 of 6,272 logic elements (87%) |
+| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,294 of 6,272 logic elements (84%) |
 | Boards | not tested yet: run the `sdram_test` revision first, then `av_system` ([docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md), section 4) |
 
 Resource use, Fmax per clock, link bandwidth and latency are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Per-module test results are in [docs/STATUS.md](docs/STATUS.md).
@@ -40,7 +40,7 @@ Audio and video share one link: the same MAC and IP addresses, UDP port 5000 for
 | Frame | 294 bytes: Ethernet + IPv4 + UDP + 8-byte header + 240 bytes of pixels or audio + FCS |
 | Bandwidth | 10.6 Mbps on the wire (10.6% of the link): video 9.0 Mbps, audio 1.5 Mbps; the link tops out at 96 Mbps |
 | Latency | about 31 µs per video line, sender to receiver buffer (loopback simulation) |
-| Resources | 5,460 of 6,272 logic elements (87%), 14 of 30 M9K blocks, 14 of 30 9-bit multipliers |
+| Resources | 5,294 of 6,272 logic elements (84%), 14 of 30 M9K blocks, 14 of 30 9-bit multipliers |
 | Clocks | 50 MHz system, 100 MHz SDRAM, 25 MHz link and VGA; every clock meets timing ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | Target | Intel Cyclone IV E `EP4CE6E22C8` (RZ-EasyFPGA A2.2); ported from the DE10-Lite, see [docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md) |
 
@@ -74,7 +74,7 @@ Both boards run the same bitstream. Board identity (A/B) and single-board loopba
 
 ```
 rtl/                Video and Ethernet/UDP link, one module per file (from the video repository)
-rtl/audio/          Audio blocks (from the audio repository; do not edit here, see docs/AUDIO_MERGE.md)
+rtl/audio/          Audio blocks (from the audio repository; local changes are listed in docs/AUDIO_MERGE.md)
 rtl/audio/board_tests/  Audio-only board test tops
 tb/                 Video and link self-checking testbenches (tb_<module>.v)
 tb/audio/           Audio testbenches
