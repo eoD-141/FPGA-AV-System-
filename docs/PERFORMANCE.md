@@ -22,6 +22,10 @@ recovery and removal slacks at all three corners.
 
 None of these figures has been measured on the boards yet (see the end of this page).
 
+The core-only build (revision `av_core`: no monitoring, dashboard, error
+injector or preview) uses 3,273 logic elements (52%); its figures are in
+[CORE_BUILD.md](CORE_BUILD.md).
+
 ## Device resources
 
 | Resource | av_system now (fa7bfd7) | after the first trim (d18092d) | before the trims (15 Dec) | sdram_test | Available |
