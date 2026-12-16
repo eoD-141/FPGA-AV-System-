@@ -8,10 +8,10 @@ There is no soft processor, no PHY chip and no PC in the data path. Every protoc
 | Part | State |
 |---|---|
 | Video, Ethernet/UDP link, audio, PC dashboard | written and tested in simulation: 35 of 35 video and link checks pass (`bash scripts/run_all_tests.sh`), and so do the audio checks (`bash scripts/run_audio_tests.sh`) |
-| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,294 of 6,272 logic elements (84%) |
+| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,294 of 6,272 logic elements (84%); the core-only build (no monitoring, dashboard, error injector or preview) uses 3,273 (52%) |
 | Boards | not tested yet: run the `sdram_test` revision first, then `av_system` ([docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md), section 4) |
 
-Resource use, Fmax per clock, link bandwidth and latency are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Per-module test results are in [docs/STATUS.md](docs/STATUS.md).
+Resource use, Fmax per clock, link bandwidth and latency are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md); the core-only build's figures are in [docs/CORE_BUILD.md](docs/CORE_BUILD.md). Per-module test results are in [docs/STATUS.md](docs/STATUS.md).
 
 Audio and video share one link: the same MAC and IP addresses, UDP port 5000 for video and 5001 for audio. Video lines go first, and audio packets fill the gaps between them. An audio packet holds 80 samples of 24 bits, which is the same 240 bytes as a video line.
 
@@ -98,7 +98,7 @@ docs/               Specifications, results, the audio merge guide and wiring
 ### Build and program
 
 1. Open `quartus/av_system.qpf`. Compile the revision `sdram_test` first: it checks the SDRAM on its own (LED0 on, LED1 off means it passed).
-2. Compile the revision `av_system` (the full design), and confirm that the Timing Analyzer reports no negative slack.
+2. Compile the revision `av_system` (the full design), and confirm that the Timing Analyzer reports no negative slack. The revision `av_core` builds the core link only, without the 7-segment pages, PC dashboard, error injector and preview ([docs/CORE_BUILD.md](docs/CORE_BUILD.md)).
 3. Program `output_files/*.sof` through the USB-Blaster. A .sof is lost at power-off; to keep the design in the board's flash, convert it to a .jic file (File > Convert Programming Files, EPCS16).
 
 ### Simulation
@@ -123,6 +123,7 @@ Every switch and key above can also be set from a PC, and every counter read liv
 ## More documents
 
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): resources, Fmax, bandwidth, latency
+- [docs/CORE_BUILD.md](docs/CORE_BUILD.md): resources, timing and power of the core-only build (`av_core`)
 - [docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md): board pins, wiring, controls, LEDs, what changed from the DE10-Lite
 - [docs/STATUS.md](docs/STATUS.md): every module, its testbench and PASS line
 - [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md): how audio was merged into the link
