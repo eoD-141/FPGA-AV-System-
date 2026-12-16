@@ -49,46 +49,58 @@ module perf_monitor (
     end
 
     // ---- 3. Latency ----
-    function [15:0] to_us(input [31:0] ticks);
-        reg [42:0] p;
+    // Latencies are kept in 22 bits (EP4CE6 trim): 2^22-1 ticks = 83.9 ms,
+    // more than the 65 535 us the readings can show (3 276 100 ticks), so a
+    // longer latency is held at 2^22-1 and still reads 65535 us. Min and max
+    // come out the same as with 32 bits. If any sample in a block of 256 was
+    // longer than 83.9 ms, the average reads 65535 us too ("over range").
+    localparam LW = 22;
+    localparam SW = LW + LAT_SAMPLES_LOG2;
+    wire [LW-1:0] lat_c = (|latency[31:LW]) ? {LW{1'b1}} : latency[LW-1:0];
+
+    function [15:0] to_us(input [LW-1:0] ticks);
+        reg [LW+10:0] p;
         begin
             p = ticks * TICKS_TO_US_MUL;
-            to_us = (p[42:16] > 27'd65535) ? 16'hFFFF : p[31:16];
+            to_us = (p[LW+10:16] > 65535) ? 16'hFFFF : p[31:16];
         end
     endfunction
 
-    reg [39:0] sum  = 40'd0;
-    reg [31:0] mn   = 32'hFFFFFFFF, mx = 32'd0;
+    reg [SW-1:0] sum = {SW{1'b0}};
+    reg [LW-1:0] mn  = {LW{1'b1}}, mx = {LW{1'b0}};
     reg [LAT_SAMPLES_LOG2-1:0] n = 0;
-    wire [39:0] sum_n = sum + {8'd0, latency};
-    wire [31:0] mn_n  = (latency < mn) ? latency : mn;
-    wire [31:0] mx_n  = (latency > mx) ? latency : mx;
-    // Two steps, for timing: on the 256th sample the 40-bit sum, min and max
+    reg          over = 1'b0, end_over = 1'b0;     // a sample in this block was held at 2^22-1
+    wire         over_n = over | (|latency[31:LW]);
+    wire [SW-1:0] sum_n = sum + {{LAT_SAMPLES_LOG2{1'b0}}, lat_c};
+    wire [LW-1:0] mn_n  = (lat_c < mn) ? lat_c : mn;
+    wire [LW-1:0] mx_n  = (lat_c > mx) ? lat_c : mx;
+    // Two steps, for timing: on the 256th sample the sum, min and max
     // are stored (end_*), and on the next clock they are converted to us. The
     // add, the multiply and the compare in one clock were among the longest
     // clk_sys paths in Quartus.
-    reg [31:0] end_avg = 32'd0, end_min = 32'd0, end_max = 32'd0;
+    reg [LW-1:0] end_avg = {LW{1'b0}}, end_min = {LW{1'b0}}, end_max = {LW{1'b0}};
     reg        end_v   = 1'b0;
     always @(posedge clk) begin
         end_v <= 1'b0;
         if (rst) begin
-            sum <= 40'd0; mn <= 32'hFFFFFFFF; mx <= 32'd0; n <= 0;
+            sum <= {SW{1'b0}}; mn <= {LW{1'b1}}; mx <= {LW{1'b0}}; n <= 0; over <= 1'b0;
             lat_avg_us <= 16'd0; lat_min_us <= 16'd0; lat_max_us <= 16'd0;
         end else begin
             if (latency_valid) begin
                 n <= n + 1'b1;
                 if (&n) begin                     // 256th sample: publish and restart
-                    end_avg <= sum_n[39:LAT_SAMPLES_LOG2];
+                    end_avg <= sum_n[SW-1:LAT_SAMPLES_LOG2];
                     end_min <= mn_n;
                     end_max <= mx_n;
+                    end_over <= over_n;
                     end_v   <= 1'b1;
-                    sum <= 40'd0; mn <= 32'hFFFFFFFF; mx <= 32'd0;
+                    sum <= {SW{1'b0}}; mn <= {LW{1'b1}}; mx <= {LW{1'b0}}; over <= 1'b0;
                 end else begin
-                    sum <= sum_n; mn <= mn_n; mx <= mx_n;
+                    sum <= sum_n; mn <= mn_n; mx <= mx_n; over <= over_n;
                 end
             end
             if (end_v) begin
-                lat_avg_us <= to_us(end_avg);
+                lat_avg_us <= end_over ? 16'hFFFF : to_us(end_avg);
                 lat_min_us <= to_us(end_min);
                 lat_max_us <= to_us(end_max);
             end
