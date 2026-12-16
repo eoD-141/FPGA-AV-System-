@@ -87,42 +87,74 @@ trace delay, so the SDRAM clock phase (-3000 ps) still has to be checked with
 
 The only unconstrained ports are the JTAG pins (tdi, tms and tdo).
 
-## Resource use per block (logic elements)
+## Resource use per block
 
 The figures are from the fit report's "Resource Utilization by Entity" table
-of the first-trim build d18092d (5,460 LEs), with the 15 Dec build (5,943 LEs)
-alongside. The `audio_rx` row is from the current build fa7bfd7 (5,294 LEs);
-in that build every other block moved by at most 7 LEs. Quartus counts some shared cells in more than one block, so the
-rows add up to slightly more than the total (5,519 against 5,460 on 16 Dec).
-Blocks other than the two trimmed ones moved by a few LEs only because
-placement differs. The 18x18 multipliers did not change (14 9-bit elements in
-total): `perf_monitor` uses 6 and `rx_playback` 2.
+of the current build fa7bfd7 (same RTL, constraints and Quartus files as main
+after PR 9). Rows starting with "-" are inside the block above them. Quartus
+counts some shared cells in more than one block, so the LE column adds up to
+5,362 (with 56 LEs at the top level itself) against the 5,294 total.
+Registers, memory bits and multipliers add up exactly (top holds 32
+registers itself). The last column is the 15 Dec build, before the trims;
+blank where that report grouped the block differently.
 
-| Block | LEs, 16 Dec | LEs, 15 Dec | M9K, 16 Dec |
+| Block | LEs | Registers | Memory bits | M9K | 9-bit multipliers | LEs on 15 Dec |
+| --- | --- | --- | --- | --- | --- | --- |
+| **top, total** | **5,294** | **3,144** | **62,528** | **14** | **14** | 5,943 |
+| audio_rx | 582 | 411 | 28,416 | 4 | 2 | 721 |
+| - rx_playback | 281 | 185 | 0 |  | 2 | 441 |
+| - audio_pkt_sink (packet sink) | 161 | 100 | 3,840 | 1 |  | 160 |
+| - jitter buffer (sync_fifo) | 140 | 126 | 24,576 | 3 |  | 140 |
+| hmi_status (PC dashboard counters) | 526 | 185 | 1,024 | 2 |  | 1,203 |
+| udp_ip_rx | 491 | 342 | 3,840 | 1 |  | 467 |
+| udp_ip_tx | 451 | 233 | 0 |  |  | 451 |
+| perf_monitor | 450 | 210 | 0 |  | 12 | 543 |
+| frame_buffer_sdram | 397 | 295 | 14,336 | 3 |  | 380 |
+| stats_display | 299 | 193 | 0 |  |  | 299 |
+| - bin2bcd16 | 67 | 61 | 0 |  |  | 67 |
+| audio_tx | 248 | 215 | 9,984 | 2 |  | 241 |
+| mac_rx | 218 | 117 | 0 |  |  | 218 |
+| mac_tx | 203 | 65 | 0 |  |  | 199 |
+| board_io | 174 | 127 | 0 |  |  | 174 |
+| mii_tx | 158 | 124 | 4,608 | 1 |  | 153 |
+| - tx_dcfifo | 116 | 102 | 4,608 | 1 |  | 111 |
+| preview | 158 | 56 | 0 |  |  | 158 |
+| sdram_ctrl | 144 | 90 | 0 |  |  | 139 |
+| mii_rx | 137 | 97 | 320 | 1 |  | 135 |
+| JTAG hub (sld_hub, added by Quartus) | 134 | 78 | 0 |  |  | 131 |
+| video_source | 129 | 34 | 0 |  |  | 129 |
+| seg7_mux | 126 | 59 | 0 |  |  | 125 |
+| hmi_jtag | 90 | 73 | 0 |  |  | 90 |
+| line_scheduler | 52 | 41 | 0 |  |  |  |
+| link_arbiter | 40 | 4 | 0 |  |  |  |
+| error_injector | 39 | 20 | 0 |  |  |  |
+| vga_dither | 15 | 3 | 0 |  |  |  |
+| vga_timing | 3 | 0 | 0 |  |  |  |
+| 15 sync_2ff synchronizers | 32 | 30 | 0 |  |  |  |
+| 5 reset_sync | 10 | 10 | 0 |  |  |  |
+
+The largest blocks are the audio receiver (`audio_rx`), the dashboard
+counters (`hmi_status`) and the UDP/IP receiver and sender.
+`perf_monitor` uses 12 of the 14 multiplier elements (latency to
+microseconds) and `rx_playback` the other 2.
+
+## Power (Quartus estimate)
+
+Quartus PowerPlay power analysis on the compiled design, default settings
+(vectorless, no simulation toggle data), 25C ambient. Quartus rates the
+confidence "Low: user provided insufficient toggle rate data", so treat it as
+an estimate, not a measurement. It covers the FPGA only, not the SDRAM,
+microphone, DAC or the rest of the board. Both builds used the same settings,
+so they can be compared with each other.
+
+| | 15 Dec (a36e93b) | Now (fa7bfd7) | Change |
 | --- | --- | --- | --- |
-| audio_rx (rx_playback 281, packet sink 161, jitter buffer 140), fa7bfd7 | 582 (754 in d18092d) | 721 | 4 |
-| hmi_status (PC dashboard counters) | 527 | 1,203 | 2 |
-| udp_ip_rx | 484 | 467 | 1 |
-| udp_ip_tx | 454 | 451 | |
-| perf_monitor | 450 | 543 | |
-| frame_buffer_sdram | 395 | 380 | 3 |
-| stats_display (bin2bcd16 67) | 299 | 299 | |
-| audio_tx | 247 | 241 | 2 |
-| mac_rx | 216 | 218 | |
-| mac_tx | 199 | 199 | |
-| board_io | 174 | 174 | |
-| preview | 158 | 158 | |
-| mii_tx | 157 | 153 | 1 |
-| sdram_ctrl | 145 | 139 | |
-| mii_rx | 137 | 135 | 1 |
-| JTAG hub (added by Quartus) | 133 | 131 | |
-| video_source | 129 | 129 | |
-| seg7_mux | 125 | 125 | |
-| hmi_jtag | 90 | 90 | |
-| Others (26 small blocks: line_scheduler 52, link_arbiter 40, error_injector 39, vga_dither 15, vga_timing 3, 20 synchronizers 42) | 191 | 246 (grouped differently) | |
+| Total thermal power | 173.67 mW | 169.55 mW | -2.4% |
+| Core dynamic | 60.92 mW | 56.96 mW | -6.5% |
+| Core static | 49.13 mW | 48.98 mW | -0.3% |
+| I/O | 63.62 mW | 63.61 mW | 0% |
 
-After the trims, the largest blocks are the audio receiver (`audio_rx`), the
-dashboard counters (`hmi_status`) and the UDP/IP receiver and sender.
+Estimated junction temperature: 27.5C (no board thermal model).
 
 ## Link bandwidth
 
