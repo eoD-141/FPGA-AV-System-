@@ -63,6 +63,14 @@ The `rtl/audio` files are the tested copies from the audio repository.
 change it in his repository first) and copy it again, so the two never
 drift apart.
 
+**Local changes since the import** (they need copying back to the audio
+repository, or that copy will drift):
+
+| Date | File | Change | Why |
+|---|---|---|---|
+| 16 Dec 2026 | `rx_playback.v` | The PI rate controller works in units of 2^-23 of the nominal step (0.954 ppm) instead of 2^-29: 14-15 bit registers, shift-add gains (P 200.3 ppm and I 0.954 ppm per sample of error, limit 4999.3 ppm). `rate_adj` keeps its old scale. | Logic area on the EP4CE6 (Eyad's request, for the paper's resource figures). Tracking matches the old controller within a few percent in `tb_playback` at +1000, +3000 and -3000 ppm. |
+| 16 Dec 2026 | `i2s_clkgen_nco.v` | New parameter `W` (accumulator width, default 32, so other users are unchanged). `rx_playback` uses `W = 23`. | The low 9 accumulator bits were always zero with the new rate units. |
+
 ### Bringing the video part in
 
 Copy the video repository's `rtl/`, `tb/`, `scripts/`, `constraints/`,

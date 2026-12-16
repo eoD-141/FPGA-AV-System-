@@ -11,6 +11,14 @@
 // controller is limited to +/-16 samples, so a lost packet only nudges the
 // rate briefly instead of throwing it to the 5000 ppm limit. Normal clock
 // tracking is unchanged (checked in a model up to 3000 ppm of mismatch).
+//
+// Area (Cyclone IV port, 16 Dec 2026): the controller works in rate units
+// of 2^-23 of the nominal step (0.954 ppm) instead of 2^-29, so its
+// registers are 14-15 bits instead of 32, the gains are small shift-adds,
+// and the clock generator's accumulator is 23 bits (its low 9 bits were
+// always zero). Gains: P = 210 units (200.3 ppm) per sample of error,
+// I = 1 unit (0.954 ppm) per sample per update, limit 5242 units
+// (4999.3 ppm). rate_adj keeps its old scale (2^-29 units).
 module rx_playback #(
     parameter [10:0] START_LEVEL = 11'd360,  // samples buffered before playing
     parameter [10:0] TARGET_AVG  = 11'd300,  // average level to hold
@@ -32,16 +40,15 @@ module rx_playback #(
     output reg                playing,
     output reg  [15:0]        underruns,
     output reg  [10:0]        avg_level,
-    output reg  signed [31:0] rate_adj
+    output wire signed [31:0] rate_adj
 );
-    localparam [31:0]        STEP_NOM = 32'd536870912;  // 2^29, nominal rate
-    localparam signed [31:0] KP  = 32'sd107374;         // 200 ppm per sample of error
-    localparam signed [31:0] KI  = 32'sd537;            // 1 ppm per sample per update
-    localparam signed [31:0] LIM = 32'sd2684355;        // limit: +/- 5000 ppm
-    localparam signed [11:0] EMAX = 12'sd16;            // level error limit, samples
+    // rate unit = 2^-23 of the step (0.954 ppm); the NCO counts in 2^-23 too
+    localparam [21:0]        STEP_NOM = 22'd1048576;   // 2^20 = 2^29 >> 9, nominal rate
+    localparam signed [14:0] LIM  = 15'sd5242;         // +/- 4999.3 ppm
+    localparam signed [11:0] EMAX = 12'sd16;           // level error limit, samples
 
-    function signed [31:0] clamp;
-        input signed [31:0] x;
+    function signed [14:0] clamp;
+        input signed [14:0] x;
         begin
             if (x > LIM)       clamp = LIM;
             else if (x < -LIM) clamp = -LIM;
@@ -50,12 +57,12 @@ module rx_playback #(
     endfunction
 
     // ---------------- clock generator and DAC transmitter ----------------
-    reg  [31:0] step;
+    reg  [21:0] step;
     wire        bclk_rise, bclk_fall;
     wire [5:0]  bit_idx;
 
-    i2s_clkgen_nco u_clk (
-        .clk(clk), .rst_n(rst_n), .step(step),
+    i2s_clkgen_nco #(.W(23)) u_clk (
+        .clk(clk), .rst_n(rst_n), .step({1'b0, step}),
         .bclk(bclk), .ws(ws), .bclk_rise(bclk_rise),
         .bclk_fall(bclk_fall), .bit_idx(bit_idx)
     );
@@ -75,10 +82,18 @@ module rx_playback #(
     reg  [6:0]         fcnt;
     reg  [2:0]         upd;        // update pipeline stages
     reg  [26:0]        prod_avg;
-    reg  signed [11:0] err;
-    reg  signed [31:0] p_term, i_new, integ;
+    reg  signed [5:0]  err;        // -16..16
+    reg  signed [12:0] p_term;     // err x 210, -3360..3360
+    reg  signed [14:0] i_new, integ, rate;
 
     wire signed [11:0] diff = $signed({1'b0, prod_avg[25:15]}) - $signed({1'b0, TARGET_AVG});
+    // 210 = 128 + 64 + 16 + 2
+    wire signed [12:0] err13 = err;
+    wire signed [12:0] err_kp = (err13 <<< 7) + (err13 <<< 6) + (err13 <<< 4) + (err13 <<< 1);
+    wire signed [14:0] i_sum  = integ + err;
+    wire signed [14:0] pi_sum = p_term + i_new;
+    wire signed [14:0] pi_c   = clamp(pi_sum);
+    assign rate_adj = {{8{rate[14]}}, rate, 9'd0};   // old scale, 2^-29 units
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -87,15 +102,15 @@ module rx_playback #(
             playing     <= 1'b0;
             underruns   <= 16'd0;
             avg_level   <= 11'd0;
-            rate_adj    <= 32'sd0;
+            rate        <= 15'sd0;
             lsum        <= 17'd0;
             fcnt        <= 7'd0;
             upd         <= 3'd0;
             prod_avg    <= 27'd0;
-            err         <= 12'sd0;
-            p_term      <= 32'sd0;
-            i_new       <= 32'sd0;
-            integ       <= 32'sd0;
+            err         <= 6'sd0;
+            p_term      <= 13'sd0;
+            i_new       <= 15'sd0;
+            integ       <= 15'sd0;
         end else begin
             // ---- playback ----
             if (rvalid)        next_sample <= rdata;
@@ -129,18 +144,18 @@ module rx_playback #(
             // ---- PI controller, in three pipeline steps ----
             if (upd[0]) begin
                 avg_level <= prod_avg[25:15];
-                if (diff > EMAX)       err <= EMAX;
-                else if (diff < -EMAX) err <= -EMAX;
-                else                   err <= diff;
+                if (diff > EMAX)       err <= EMAX[5:0];
+                else if (diff < -EMAX) err <= -EMAX[5:0];
+                else                   err <= diff[5:0];
             end
             if (upd[1]) begin
-                p_term <= err * KP;
-                i_new  <= clamp(integ + err * KI);
+                p_term <= err_kp;
+                i_new  <= clamp(i_sum);
             end
             if (upd[2]) begin
-                integ    <= i_new;
-                rate_adj <= clamp(p_term + i_new);
-                if (CONTROL) step <= STEP_NOM + clamp(p_term + i_new);
+                integ <= i_new;
+                rate  <= clamp(pi_sum);
+                if (CONTROL) step <= STEP_NOM + {{7{pi_c[14]}}, pi_c};
             end
         end
     end

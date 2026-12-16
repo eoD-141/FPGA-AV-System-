@@ -122,6 +122,9 @@ so use DIP1 and DIP2 for the settings and leave DIP3 and DIP4 OFF.
   Second trim (16 Dec 2026): the dashboard counters moved into an M9K block
   and `perf_monitor` keeps latencies in 22 bits. The design now uses 5,460
   LEs (87%) and 14 M9K blocks, and timing is still met at every corner.
+  Third trim (16 Dec 2026): the audio playback rate control (`rx_playback`)
+  uses 15-bit math and a 23-bit clock accumulator. The design now uses 5,294
+  LEs (84%), and timing is still met at every corner.
   All figures, including the per-block table, are in [PERFORMANCE.md](PERFORMANCE.md).
 - The audio board tests (`quartus/audio_tests/`) are retargeted with wrapper
   tops in `rtl/test/rz_audio_tests.v`.

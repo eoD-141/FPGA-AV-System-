@@ -1,14 +1,17 @@
 `timescale 1ns/1ps
 // Testbench for rx_playback with the jitter buffer FIFO (sync_fifo).
-// Packets of 120 samples arrive as if the sender's crystal runs 1000 ppm fast
-// (a much bigger mismatch than two real 50 ppm board oscillators).
+// Packets of 120 samples arrive as if the sender's crystal runs DRIFT_PPM
+// fast (default 1000 ppm, much more than two real 50 ppm board oscillators;
+// the test script also runs +3000 and -3000). Checks: every sample plays in
+// order, no underruns, buffer average near 300, rate correction tracks DRIFT_PPM.
 // The DAC model checks every played sample is the next one in order (no gaps,
 // no repeats). Prints buffer level and rate correction every 0.1 s.
-module tb_playback;
+module tb_playback #(
+    parameter real DRIFT_PPM = 1000.0  // sender's audio crystal is this much fast (negative = slow)
+);
     reg clk = 0, rst_n = 0;
     always #10 clk = ~clk;          // FPGA-2 board crystal (playback)
 
-    localparam DRIFT_PPM = 1000.0;  // sender's audio crystal is this much fast
     localparam PKT_NS    = 120.0 * 1024.0 * 20.0 / (1.0 + DRIFT_PPM * 1.0e-6);
     localparam SIM_S     = 0.6;
 
@@ -115,11 +118,14 @@ module tb_playback;
 
     // ---------------- final checks ----------------
     real ppm;
+    // the correction still swings around the sender's offset at 0.6 s:
+    // allow 100 ppm plus 15% of the offset
+    localparam real TOL_PPM = 100.0 + 0.15 * (DRIFT_PPM < 0.0 ? -DRIFT_PPM : DRIFT_PPM);
     initial begin
         #(SIM_S * 1.0e9);
         ppm = rate_adj / 536.87;
         $display("played %0d samples in order, %0d underruns", played, underruns);
-        $display("final buffer avg %0d (target 300), rate correction %0.0f ppm (sender is +%0.0f)",
+        $display("final buffer avg %0d (target 300), rate correction %0.0f ppm (sender is %0.0f)",
                  avg_level, ppm, DRIFT_PPM);
         if (!started) begin
             $display("ERROR: playback never started");
@@ -129,11 +135,15 @@ module tb_playback;
             $display("ERROR: buffer ran dry");
             errors = errors + 1;
         end
+        if (ppm < DRIFT_PPM - TOL_PPM || ppm > DRIFT_PPM + TOL_PPM) begin
+            $display("ERROR: rate correction %0.0f ppm is not tracking the sender (%0.0f ppm)", ppm, DRIFT_PPM);
+            errors = errors + 1;
+        end
         if (avg_level < 270 || avg_level > 330) begin
             $display("ERROR: buffer level drifted away from the target");
             errors = errors + 1;
         end
-        if (errors == 0) $display("PASS: rx_playback tracked the sender's clock with no gaps");
+        if (errors == 0) $display("PASS: rx_playback tracked a %0.0f ppm sender clock with no gaps", DRIFT_PPM);
         else             $display("FAIL: rx_playback, %0d errors", errors);
         $finish;
     end
