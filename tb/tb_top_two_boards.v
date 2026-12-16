@@ -70,8 +70,10 @@ module tb_top_two_boards;
         .DRAM_CS_N(db_c[3]), .DRAM_DQ(db_dq), .DRAM_LDQM(db_c[4]), .DRAM_RAS_N(db_c[5]), .DRAM_UDQM(db_c[6]), .DRAM_WE_N(db_c[7]));
     defparam A.u_board_io.DEB_CLKS = 40;  defparam A.u_board_io.LONG_CLKS = 4000;
     defparam B.u_board_io.DEB_CLKS = 40;  defparam B.u_board_io.LONG_CLKS = 4000;
+`ifndef CORE_ONLY   // the core-only build (no display) is also run: -DCORE_ONLY
     defparam A.u_seg.SCAN_CLKS = 64;  defparam A.u_seg.BLANK_CLKS = 8;  defparam A.u_seg.LABEL_CLKS = 3000;
     defparam B.u_seg.SCAN_CLKS = 64;  defparam B.u_seg.BLANK_CLKS = 8;  defparam B.u_seg.LABEL_CLKS = 3000;
+`endif
 
     integer errors = 0;
 

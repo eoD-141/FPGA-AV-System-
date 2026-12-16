@@ -19,6 +19,9 @@
 //   shown on the 4-digit display (seg7_mux) and the 4 LEDs.
 // PC dashboard (HMI): hmi_jtag (In-System Sources and Probes over the
 //   USB-Blaster, paged probe) + hmi_status; the PC side is in hmi/.
+// Core-only build (`define CORE_ONLY, quartus/av_core.qsf): the media path
+//   alone, for resource figures: no monitoring, PC dashboard, error
+//   injector or local preview; display dark, LEDs from link/audio status.
 //
 // LEDs (active low on the board): 0 link up, 1 sending or receiving,
 //   2 any error (video link, audio lost/dry/overflow, mic samples lost),
@@ -113,7 +116,12 @@ module top #(
     wire         hmi_reset   = hmi_src[21];
     wire         hmi_snap    = hmi_src[22];
     wire [3:0]   hmi_page    = hmi_src[27:24];
+`ifdef CORE_ONLY
+    // Core-only build (quartus/av_core.qsf): no PC dashboard, the PC never overrides anything.
+    assign hmi_src = 28'd0;
+`else
     hmi_jtag #(.PROBE_BITS(36), .SOURCE_BITS(28)) u_hmi_jtag (.probe(hmi_probe), .source(hmi_src));
+`endif
 
     wire eth_rx_clk = ETH_RX_CLK;
     wire arst_n     = RESET_N & pll_locked & ~hmi_reset;
@@ -183,6 +191,18 @@ module top #(
     wire [15:0] frame_id;
     wire        vid_taken;                   // line_taken for a video line (to line_scheduler)
 
+`ifdef CORE_ONLY
+    // Core-only build: no monitoring (perf_monitor, stats_display, seg7_mux,
+    // hmi_status). Only the timestamp the frame header carries is kept, the
+    // display is dark and the LEDs come straight from the link and audio.
+    reg [31:0] ts_core = 32'd0;
+    always @(posedge clk_sys) ts_core <= rst_sys ? 32'd0 : ts_core + 32'd1;
+    assign timestamp = ts_core;
+    assign led_stats = {6'd0, ev_fcs | ip_err | line_missing | late | fifo_overflow | fb_overflow,
+                        frame_ok, tx_active, link_up};
+    assign SEG = 8'hFF;
+    assign DIG = 4'hF;
+`else
     perf_monitor u_perf (
         .clk(clk_sys), .rst(rst_sys), .rx_byte(ev_byte), .latency(latency), .latency_valid(latency_valid),
         .timestamp(timestamp), .tput_x10(tput_x10), .lat_avg_us(lat_avg_us), .lat_min_us(lat_min_us),
@@ -211,6 +231,8 @@ module top #(
         .sw_used({role_b, loopback, test_pat, rate_sel, inject_en, disp_sel, src_sel}),
         .sw_phys_async(sw_board), .key_async({~key_pressed[3], RESET_N}), .leds(LEDR),
         .page_async(hmi_page), .probe(hmi_probe));
+
+`endif
 
     // ------------------------------------------------------------------------
     // Sending path
@@ -271,10 +293,15 @@ module top #(
         .in_data(u_d), .in_valid(u_v), .in_sop(u_s), .in_eop(u_e), .in_ready(u_r),
         .out_data(m_d), .out_valid(m_v), .out_sop(m_s), .out_eop(m_e), .out_ready(m_r));
 
+`ifdef CORE_ONLY
+    // Core-only build: no error injector (a test instrument), MAC straight to MII.
+    assign e_d = m_d; assign e_v = m_v; assign e_s = m_s; assign e_e = m_e; assign m_r = e_r;
+`else
     error_injector u_inj (
         .clk(clk_sys), .rst(rst_sys), .inject_en(inject_en), .rate_sel(rate_sel),
         .in_data(m_d), .in_valid(m_v), .in_sop(m_s), .in_eop(m_e), .in_ready(m_r),
         .out_data(e_d), .out_valid(e_v), .out_sop(e_s), .out_eop(e_e), .out_ready(e_r));
+`endif
 
     wire       eth_tx_clk, eth_tx_en;
     wire [3:0] eth_txd;
@@ -400,11 +427,17 @@ module top #(
         assign DRAM_DQ   = 16'bz;
     end endgenerate
 
+`ifdef CORE_ONLY
+    // Core-only build: no local preview; VGA always shows the received video.
+    assign {pv_r, pv_g, pv_b} = 12'd0; assign pv_hs = 1'b1; assign pv_vs = 1'b1;
+    wire rx_view = 1'b1;
+`else
     preview u_preview (
         .clk_pix(clk_pix), .rst(rst_pix), .src_sel({pix_src1, pix_src0}),
         .VGA_R(pv_r), .VGA_G(pv_g), .VGA_B(pv_b), .VGA_HS(pv_hs), .VGA_VS(pv_vs));
 
     wire rx_view = pix_rx_view0 | pix_rx_view1;
+`endif
     // 12-bit picture, then 4x4 ordered dithering to the 1-bit pins. The
     // pixel in vga_rgb12 belongs to screen position (h, v) of 4 clocks ago
     // (frame buffer 3 + this register 1); hd/vd carry those coordinates.
