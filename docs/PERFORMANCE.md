@@ -78,34 +78,35 @@ The only unconstrained ports are the JTAG pins (tdi, tms and tdo).
 ## Resource use per block (logic elements)
 
 The figures are from the fit report's "Resource Utilization by Entity" table
-of the 15 Dec build (5,943 LEs). In the trimmed build, `hmi_status` is 527 LEs
-with 2 M9K blocks, and `perf_monitor` is 450 LEs. Other blocks moved by a few
-LEs because placement differs; for example `audio_rx` is now 754 and
-`udp_ip_rx` 484. Quartus counts some shared cells in more than one block, so
-the rows add up to slightly more than the total.
+of the trimmed 16 Dec build (5,460 LEs), with the 15 Dec build (5,943 LEs)
+alongside. Quartus counts some shared cells in more than one block, so the
+rows add up to slightly more than the total (5,519 against 5,460 on 16 Dec).
+Blocks other than the two trimmed ones moved by a few LEs only because
+placement differs. The 18x18 multipliers did not change (14 9-bit elements in
+total): `perf_monitor` uses 6 and `rx_playback` 1.
 
-| Block | LEs | M9K | 18x18 multipliers |
+| Block | LEs, 16 Dec | LEs, 15 Dec | M9K, 16 Dec |
 | --- | --- | --- | --- |
-| hmi_status (PC dashboard counters) | 1,203 → 527 (16 Dec) | 1 → 2 | |
-| audio_rx (rx_playback 441, packet sink 160, jitter buffer 140) | 721 | 4 | 1 |
-| perf_monitor | 543 → 450 (16 Dec) | | 6 |
-| udp_ip_rx | 467 | 1 | |
-| udp_ip_tx | 451 | | |
-| frame_buffer_sdram (frame store 267) | 380 | 3 | |
-| stats_display (bin2bcd16 67) | 299 | | |
-| audio_tx | 241 | 2 | |
-| mac_rx | 218 | | |
-| mac_tx (crc32 109) | 199 | | |
-| board_io | 174 | | |
-| preview | 158 | | |
-| mii_tx (tx_dcfifo 111) | 153 | 1 | |
-| sdram_ctrl | 139 | | |
-| mii_rx | 135 | 1 | |
-| JTAG hub (added by Quartus) | 131 | | |
-| video_source | 129 | | |
-| seg7_mux | 125 | | |
-| hmi_jtag | 90 | | |
-| Others (7 small blocks and 43 synchronizers) | 246 | | |
+| audio_rx (rx_playback 453, packet sink 162, jitter buffer 139) | 754 | 721 | 4 |
+| hmi_status (PC dashboard counters) | 527 | 1,203 | 2 |
+| udp_ip_rx | 484 | 467 | 1 |
+| udp_ip_tx | 454 | 451 | |
+| perf_monitor | 450 | 543 | |
+| frame_buffer_sdram | 395 | 380 | 3 |
+| stats_display (bin2bcd16 67) | 299 | 299 | |
+| audio_tx | 247 | 241 | 2 |
+| mac_rx | 216 | 218 | |
+| mac_tx | 199 | 199 | |
+| board_io | 174 | 174 | |
+| preview | 158 | 158 | |
+| mii_tx | 157 | 153 | 1 |
+| sdram_ctrl | 145 | 139 | |
+| mii_rx | 137 | 135 | 1 |
+| JTAG hub (added by Quartus) | 133 | 131 | |
+| video_source | 129 | 129 | |
+| seg7_mux | 125 | 125 | |
+| hmi_jtag | 90 | 90 | |
+| Others (26 small blocks: line_scheduler 52, link_arbiter 40, error_injector 39, vga_dither 15, vga_timing 3, 20 synchronizers 42) | 191 | 246 (grouped differently) | |
 
 After the trim, the largest blocks are the audio receiver (`audio_rx`, with
 `rx_playback`'s 32-bit rate control) and the UDP/IP sender and receiver.
