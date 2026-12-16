@@ -1,13 +1,16 @@
-# Resource and performance figures (RZ-EasyFPGA A2.2, 15 Dec 2026)
+# Resource and performance figures (RZ-EasyFPGA A2.2, 16 Dec 2026)
 
-The full audio-video design fits the Cyclone IV E EP4CE6E22C8 at 95% of its
-logic and meets timing on every clock. It sends 160 x 120 video at 30 fps plus
+The full audio-video design fits the Cyclone IV E EP4CE6E22C8 at 87% of its
+logic (5,460 of 6,272 logic elements) and meets timing on every clock.
+That is down from 95% after the dashboard counters moved into block RAM
+(16 Dec). It sends 160 x 120 video at 30 fps plus
 48.8 kHz audio, which uses 10.6% of the 100 Mbps link.
 
 Where the numbers come from:
 
-- Resource and timing figures come from Quartus Prime 25.1std.0 Build 1129 (Lite).
-  It built main at 7d4a157, which has the same source as commit a36e93b.
+- Resource and timing figures come from Quartus Prime 25.1std.0 Build 1129
+  (Lite). The current build is commit d18092d (branch `feat/slim-design`).
+  The figures before the trim are from a36e93b, built on 15 Dec.
 - Link figures are worked out from `rtl/project_params.vh` and the audio blocks.
 - Latency comes from simulation.
 
@@ -19,19 +22,30 @@ None of these figures has been measured on the boards yet (see the end of this p
 
 ## Device resources
 
-| Resource | av_system (full design) | sdram_test | Available |
-| --- | --- | --- | --- |
-| Logic elements | 5,943 (95%) | 397 (6%) | 6,272 |
-| Combinational functions | 5,648 (90%) | 352 | 6,272 |
-| Dedicated logic registers | 3,504 (56%) | 246 | 6,272 |
-| Memory bits | 62,016 (22%) | 0 | 276,480 |
-| M9K blocks | 13 (43%) | 0 | 30 |
-| 9-bit embedded multipliers | 14 (47%) | 0 | 30 |
-| PLLs | 1 | 1 | 2 |
-| User pins | 80 (87%) | 56 | 92 |
+| Resource | av_system now | av_system before the trim (15 Dec) | sdram_test | Available |
+| --- | --- | --- | --- | --- |
+| Logic elements | 5,460 (87%) | 5,943 (95%) | 397 (6%) | 6,272 |
+| Combinational functions | 4,870 (78%) | 5,648 (90%) | 352 | 6,272 |
+| Dedicated logic registers | 3,216 (51%) | 3,504 (56%) | 246 | 6,272 |
+| Memory bits | 62,528 (23%) | 62,016 (22%) | 0 | 276,480 |
+| M9K blocks | 14 (47%) | 13 (43%) | 0 | 30 |
+| 9-bit embedded multipliers | 14 (47%) | 14 | 0 | 30 |
+| PLLs | 1 | 1 | 1 | 2 |
+| User pins | 80 (87%) | 80 | 56 | 92 |
 
-Only 329 logic elements are free. A new feature will probably need something
-trimmed first (see "Resource use per block").
+812 logic elements are free, up from 329.
+
+What the trim changed:
+
+- `hmi_status` keeps its 11 counters in an M9K block, updated by one shared
+  adder. It went from 1,203 to 527 LEs.
+- `perf_monitor` keeps latencies in 22 bits instead of 32. It went from 543
+  to 450 LEs.
+
+Neither change affects the link, video or audio paths.
+The overall saving (483 LEs) is smaller than the drop in combinational
+functions (778): Quartus packed fewer registers into the same cells as logic
+in this placement.
 
 ## Clocks: Fmax and slack
 
@@ -41,13 +55,17 @@ at any corner, which is the fast 0C corner for every clock.
 
 | Clock | Target (MHz) | Fmax, slow 85C (MHz) | Fmax, slow 0C (MHz) | Setup slack, slow 85C | Hold slack |
 | --- | --- | --- | --- | --- | --- |
-| clk_sys (CLK_50 pin) | 50 | 67.33 | 72.30 | 5.148 | 0.135 |
-| clk_sdram, PLL c2 | 100 | 128.98 | 137.72 | 1.721 | 0.187 |
+| clk_sys (CLK_50 pin) | 50 | 66.85 | 71.70 | 5.042 | 0.103 |
+| clk_sdram, PLL c2 | 100 | 123.96 | 131.37 | 1.710 | 0.178 |
 | SDRAM clock pin (PLL c3) | 100 | I/O timing | I/O timing | 1.065 | 2.701 |
-| clk_eth_tx, PLL c0 | 25 | 126.45 | 135.50 | 32.092 | 0.178 |
-| clk_pix (VGA), PLL c1 | 25 | 120.37 | 126.55 | 31.692 | 0.186 |
+| clk_eth_tx, PLL c0 | 25 | 115.00 | 122.70 | 31.304 | 0.186 |
+| clk_pix (VGA), PLL c1 | 25 | 136.07 | 144.26 | 32.651 | 0.178 |
 | clk_eth_rx (ETH_RX_CLK pin) | 25 | 78.91 (restricted) | 78.49 (restricted) | 13.689 | 0.187 |
-| JTAG (USB-Blaster) | 30 | 89.52 | 94.69 | 11.081 | 0.186 |
+| JTAG (USB-Blaster) | 30 | 113.75 | 126.09 | 12.271 | 0.186 |
+
+The trimmed build places the design differently, so some Fmax values moved
+up and some moved down. Every clock still has a large margin, and the
+tightest point, the SDRAM pins, did not change.
 
 In `sdram_test`, clk_sdram reaches 155.28 MHz at slow 85C and 165.84 MHz at slow 0C.
 
@@ -59,15 +77,18 @@ The only unconstrained ports are the JTAG pins (tdi, tms and tdo).
 
 ## Resource use per block (logic elements)
 
-The figures are from the fit report's "Resource Utilization by Entity" table.
-Quartus counts some shared cells in more than one block, so the rows add up to
-slightly more than 5,943.
+The figures are from the fit report's "Resource Utilization by Entity" table
+of the 15 Dec build (5,943 LEs). In the trimmed build, `hmi_status` is 527 LEs
+with 2 M9K blocks, and `perf_monitor` is 450 LEs. Other blocks moved by a few
+LEs because placement differs; for example `audio_rx` is now 754 and
+`udp_ip_rx` 484. Quartus counts some shared cells in more than one block, so
+the rows add up to slightly more than the total.
 
 | Block | LEs | M9K | 18x18 multipliers |
 | --- | --- | --- | --- |
-| hmi_status (PC dashboard counters) | 1,203 | 1 | |
+| hmi_status (PC dashboard counters) | 1,203 → 527 (16 Dec) | 1 → 2 | |
 | audio_rx (rx_playback 441, packet sink 160, jitter buffer 140) | 721 | 4 | 1 |
-| perf_monitor | 543 | | 6 |
+| perf_monitor | 543 → 450 (16 Dec) | | 6 |
 | udp_ip_rx | 467 | 1 | |
 | udp_ip_tx | 451 | | |
 | frame_buffer_sdram (frame store 267) | 380 | 3 | |
@@ -86,9 +107,8 @@ slightly more than 5,943.
 | hmi_jtag | 90 | | |
 | Others (7 small blocks and 43 synchronizers) | 246 | | |
 
-`hmi_status` holds eleven 32-bit event counters in logic, and 17 M9K blocks are
-unused. Moving the counters into an M9K block is the clearest way to free logic
-later.
+After the trim, the largest blocks are the audio receiver (`audio_rx`, with
+`rx_playback`'s 32-bit rate control) and the UDP/IP sender and receiver.
 
 ## Link bandwidth
 
