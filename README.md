@@ -15,7 +15,6 @@ Resource use, Fmax per clock, link bandwidth and latency are in [docs/PERFORMANC
 
 Audio and video share one link: the same MAC and IP addresses, UDP port 5000 for video and 5001 for audio. Video lines go first, and audio packets fill the gaps between them. An audio packet holds 80 samples of 24 bits, which is the same 240 bytes as a video line.
 
-![Wiring](docs/images/wiring_av.png)
 
 ## Features
 
