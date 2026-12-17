@@ -236,7 +236,7 @@ html:has(body.simmode) { overflow: auto; height: auto; }
 // opened without hmi_app.py (for example as a file, as a published page, or
 // with ?sim in the address). It is a behavioural model of the design written
 // in JavaScript from the RTL comments, not the Verilog itself:
-//   - 3 600 lines per second (120 lines x 30 fps), one Ethernet frame per line
+//   - 7 143 lines per second (120 lines x 59.52 fps), one Ethernet frame per line
 //   - video sources as in video_source.v (bars, gradient, moving square, image)
 //   - error injection 1 in 1/10/100/1000 frames (error_injector.v) -> FCS error
 //   - MAC address check: a frame sent to the other board's MAC is dropped by a
@@ -248,8 +248,8 @@ html:has(body.simmode) { overflow: auto; height: auto; }
 //   - VGA: preview of the own source unless SW9 or SW8 is up; then received
 //     video, dark blue (004) without link, or the SW7 test pattern
 //   - HEX and LEDs as stats_display.v; LED events held 50 ms
-//   - throughput: ~9.0 Mbps at full rate (perf_monitor comment), latency
-//     ~30-32 us (README); both modelled, not measured
+//   - throughput: ~18.7 Mbps at full rate (docs/PERFORMANCE.md), latency
+//     ~24-25 us (README); both modelled, not measured
 //   - the HMI path as on the board: the dashboard toggles the snapshot bit,
 //     the board copies its counters into the probe (not while in reset), the
 //     dashboard reads the probe; PC switch overrides, clear and reset use the
@@ -262,7 +262,7 @@ const SIM_COUNTERS = [["sent", "Lines sent"], ["good", "Good lines received"], [
   ["late", "Sender late"], ["overflow", "Receive FIFO overflows"]];
 const SIM_ERROR_KEYS = ["fcs", "mac_drop", "size", "rx_err", "ip_err", "udp_drop"];
 const BARS = [0xFFF, 0xFF0, 0x0FF, 0x0F0, 0xF0F, 0xF00, 0x00F, 0x000, 0x888, 0xF80];
-const LINE_RATE = 3600, BYTES_PER_FRAME = 312, HOLD_S = 0.05, LINK_DOWN_S = 0.010;
+const LINE_RATE = 50e6 / 7000, BYTES_PER_FRAME = 312, HOLD_S = 0.05, LINK_DOWN_S = 0.010;
 // Audio rides the same link as UDP port 5001: 80 samples (240 bytes) per packet
 // at 48.83 kHz is about 610 packets/s, about 1.6 Mbps on the wire (README).
 const AUDIO_PPS = 48828 / 80, AUDIO_WIRE_BYTES = 328;

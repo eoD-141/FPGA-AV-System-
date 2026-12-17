@@ -159,7 +159,7 @@ class DemoLink:
     """A simulated board, for trying the dashboard with no hardware.
     Two demo boards are 'wired' to each other like the real two-board setup."""
 
-    LINE_RATE = 3600.0                 # 120 lines x 30 fps
+    LINE_RATE = 50e6 / 7000            # 7,142.9 lines/s: 120 lines x 59.52 fps
 
     def __init__(self, role_b, peer=None):
         self.cable = "Demo board (no hardware)"

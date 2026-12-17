@@ -18,7 +18,7 @@
 // used while an audio packet is read.
 //
 // A video line never waits behind more than one audio packet (about 25 us of
-// its 278 us slot), so line_scheduler's late never fires because of audio.
+// its 140 us slot), so line_scheduler's late never fires because of audio.
 // Synchronous active-high reset, clk_sys domain only.
 // ============================================================================
 module link_arbiter (

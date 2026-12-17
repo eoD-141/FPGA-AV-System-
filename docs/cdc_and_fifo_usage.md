@@ -184,7 +184,7 @@ Port names differ from `async_fifo`: `wrreq`/`data`/`wrfull` on the write side, 
 | Member | Crossing | Use |
 |---|---|---|
 | Zeyad | Bytes `clk_sys` → `clk_eth_tx` in `mii_tx` | DCFIFO, 512 × 10 bits, show-ahead (`rtl/ip/tx_dcfifo.v`) |
-| Zeyad | End of frame `clk_sys` → `clk_eth_tx` (`eop_tog`) | Toggle (pattern 3) |
+| Zeyad | Start of frame `clk_sys` → `clk_eth_tx`: since 17 Dec 2026 (cut-through) the DCFIFO's own `rdempty` flag; before, an `eop_tog` toggle | DCFIFO flag (was toggle, pattern 3) |
 | Zeyad | `tx_active` back to `clk_sys` | `sync_2ff` |
 | Omar | Bytes link clock → `clk_sys` in `mii_rx` | `async_fifo` 32 × 10, read side also reset by the link reset |
 | Omar | Link clock running (`link_clk_ok`), FIFO overflow | Toggle every 16 link clocks + `sync_2ff`; sticky flag + `sync_2ff` |

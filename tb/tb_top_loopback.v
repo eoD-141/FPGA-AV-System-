@@ -6,7 +6,7 @@
 //
 // DIP1 OFF (Board A, so the mic is on the audio pins), DIP2 ON (loopback),
 // source = colour bars. Compiled with SIM_FAST_LINES (a line every 1 500
-// clocks instead of 13 889) so whole video frames fit in a short simulation.
+// clocks instead of 7 000) so whole video frames fit in a short simulation.
 // The key debounce, long-press and display scan times are shortened with
 // defparam; everything else is the real design.
 //   Part 1: lines are sent, received and committed with no FCS, IP or UDP
@@ -45,7 +45,7 @@
 // geometry; it flags any timing or command-order violation) through
 // sdram_ctrl. Lines come every SIM_LINE_CLKS = 3 000 clocks there, because
 // the controller's close-page accesses (about 15 clk_sdram each) cannot keep
-// up with one line every 1 500 clocks; the real rate (13 889) leaves it
+// up with one line every 1 500 clocks; the real rate (7 000) leaves it
 // about 90 % idle.
 // ============================================================================
 `timescale 1ns/1ps
@@ -81,8 +81,9 @@ module tb_top_loopback;
         .DRAM_CLK(DRAM_CLK), .DRAM_CS_N(DRAM_CS_N), .DRAM_DQ(DRAM_DQ), .DRAM_LDQM(DRAM_LDQM),
         .DRAM_RAS_N(DRAM_RAS_N), .DRAM_UDQM(DRAM_UDQM), .DRAM_WE_N(DRAM_WE_N));
     // Shorter human times for simulation
-    defparam dut.u_board_io.DEB_CLKS  = 40;
-    defparam dut.u_board_io.LONG_CLKS = 4000;
+    defparam dut.u_board_io.TICK_CLKS  = 4;      // debounce 40 clocks, long press 4000
+    defparam dut.u_board_io.DEB_TICKS  = 10;
+    defparam dut.u_board_io.LONG_TICKS = 1000;
     defparam dut.u_seg.SCAN_CLKS  = 64;
     defparam dut.u_seg.BLANK_CLKS = 8;
     defparam dut.u_seg.LABEL_CLKS = 3000;
@@ -369,7 +370,7 @@ module tb_top_loopback;
             repeat (200) @(negedge clk);
             if (dut.src_sel !== s0 + 2'd1) begin errors = errors + 1; $display("ERROR: a 2-clock glitch on KEY3 counted as a press"); end
             wait (n_ok > 5);
-            press(3, 6000);                                 // KEY4 held longer than LONG_CLKS: clear
+            press(3, 6000);                                 // KEY4 held longer than LONG_TICKS: clear
             if (dut.disp_sel !== p0 + 2'd1) begin errors = errors + 1; $display("ERROR: long KEY4 press also changed the page"); end
             if (dut.u_stats.good > 3) begin errors = errors + 1; $display("ERROR: long KEY4 press did not clear (good=%0d)", dut.u_stats.good); end
             $display("  part 4: KEY4 short -> page %0d (letter shown), KEY3 -> source %0d, glitch ignored, KEY4 held -> good=%0d",

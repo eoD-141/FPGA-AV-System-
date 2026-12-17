@@ -173,7 +173,7 @@ fifth of the EP4CE6 (`docs/PERFORMANCE.md`, 15 Dec build).
 
 **Alternatives.**
 - (a) Keep the counters in logic and narrow them to 16 bits. That loses
-  range: `line_sent` passes 65,535 in 18 s at 3,600 lines/s.
+  range: `line_sent` passes 65,535 in 9.2 s at 7,143 lines/s (18 s at the 30 fps rate used until 17 Dec 2026).
 - (b) Put the counters in an M9K block with one adder that visits them in
   turn.
 - (c) Drop the counters. Rejected, because the dashboard is a kept feature.
@@ -300,13 +300,98 @@ PLL c0/c1/c2/c3 (25, 25, 100 and 100 MHz) and the forwarded link clock
 - Intel's SDRAM controller IP: no longer shipped as current IP in Quartus 25.1
   (`sdram_ctrl.v` header).
 - An open-page controller: higher bandwidth, but the frame store needs only
-  about 24 µs per 160-pixel line out of a 278 µs slot
+  about 24 µs per 160-pixel line out of a 140 µs slot
   (`frame_buffer_sdram.v`).
 
 **Trade-off.** Close-page wastes bandwidth that is not needed, in exchange
 for a simple state machine (144 LEs). The worst setup slack of the whole
 design is on these pins (+1.065 ns at slow 85C, `docs/PERFORMANCE.md`), and
 the −3,000 ps phase still has to be confirmed with `sdram_test` on the board.
+
+### ADR 6: Cut-through start in `mii_tx` (`mii_tx.v`)
+
+**Context.** Until 17 Dec 2026, `mii_tx` started a frame only once its last
+byte (eop) was in the transmit FIFO (store and forward). Writing the 302
+bytes at one byte per `clk_sys` clock takes about 6 µs, and that wait was
+part of every line's latency: 31 µs in `tb_top_loopback`, of which 24.2 µs
+is the frame on the cable.
+
+**Alternatives.**
+- (a) Keep store and forward.
+- (b) Start once a fixed number of bytes is in the FIFO. That needs the
+  DCFIFO's `rdusedw` count and a comparator.
+- (c) Start as soon as the FIFO is not empty. Frames are written back to
+  back, so when `mii_tx` is idle the FIFO head is always a sop byte.
+
+**Decision: (c).** The writer is far faster than the cable. `udp_ip_tx` and
+`mac_tx` give one byte per `clk_sys` clock (50 MB/s) with no pause inside a
+frame, and the cable takes one byte every 80 ns (12.5 MB/s). By the time the
+sop toggle has crossed `sync_2ff` and the FIFO shows not empty, several bytes
+are already stored, and the lead grows by about 3 bytes for every byte sent.
+The DCFIFO's own synchronized `rdempty` flag is all the start needs, so the
+eop toggle, its `sync_2ff` and the 5-bit "frames waiting" counter are gone:
+the change removes logic instead of adding it.
+
+**Verification.** In simulation `mii_tx` stops the run with a FAIL line if the
+FIFO is empty while it sends a frame, or if a frame starts on a byte that is
+not a sop. No testbench hit it, including
+`tb_top_loopback_overload` (a line every 1,250 clocks, the cable full) and
+`tb_top_two_boards`. Loopback latency went from 31 µs to 25 µs
+(`tb_top_loopback`) and 24 µs (`tb_top_loopback_sdram`).
+
+**Trade-off.** The rule "a frame starts only when its end is in the FIFO"
+(`REVIEW.md` section 2) no longer holds. If a future change makes the sender
+pause inside a frame for longer than the bytes it is ahead, the cable would
+carry a broken frame, which the receiver drops on its FCS. The simulation
+check above catches such a change.
+
+### ADR 7: Frame rate locked to the VGA refresh (`project_params.vh`)
+
+**Context.** The sender made 30 frames/s (`LINE_PERIOD_CLKS` = 13,889), while
+VGA refreshes at 59.52 Hz, so every picture was shown twice. The link was
+10.6% busy.
+
+**Decision.** `LINE_PERIOD_CLKS` = 7,000. One VGA frame is 800 × 525 pixel
+clocks at 25 MHz = 16.8 ms = 840,000 `clk_sys` clocks = 120 × 7,000, so the
+sender makes exactly 59.52 frames/s, one per refresh. Only a constant changes;
+the line counter needs fewer bits. Video then uses 7,142.9 lines/s × 314 byte
+times × 8 = 17.9 Mbps of the cable, and 19.5% with audio. A frame (25.1 µs)
+still leaves most of each 140 µs slot free, so an audio packet never makes a
+line late. The SDRAM frame store needs 1.14 M writes and 1.14 M reads per
+second, 32% of its close-page capacity (`REVIEW.md` section 4). The two boards
+have their own crystals, so the receiver's triple buffer still drops or repeats
+a frame now and then (about once every 170 s at 100 ppm).
+
+A side effect: the preview of the own source (`preview.v`) already stepped
+once per VGA frame, so it now moves at the same speed as the sent video. The
+moving square moves twice as fast as before (2 pixels per frame at 59.52
+frames/s).
+
+### ADR 8: Key debounce on a shared 1 ms tick (`board_io.v`)
+
+**Context.** The 30 logic elements (0.9%) that the 59.52 fps build added to
+the core-only revision (3,241 to 3,271) came from how the fitter packed
+cells, not from new logic (2,779 to 2,783 combinational functions). Eyad's
+rule is that a performance change must not raise resource use, so the
+margin had to come from real logic, not from fitter settings, which move the
+count by tens of LEs from build to build either way. `board_io` gave each of
+its four key nets a 20-bit clock counter (20 ms at 50 MHz) and KEY4 a 26-bit
+long-press counter (1 s): 106 counter bits for four buttons.
+
+**Alternatives.**
+- (a) Keep the clock counters.
+- (b) One 16-bit prescaler makes a 1 ms tick, each net counts ticks in a
+  5-bit counter, and the long press counts ticks in 10 bits: 51 counter bits.
+- (c) Fitter settings or seeds. Rejected: they do not change the logic, and
+  the next unrelated edit can undo the gain.
+
+**Decision: (b).** Debounce becomes "stable for 21 ticks", so a level stable
+for less than 20 ms is never taken and one stable for 21 ms or more always
+is; the long press takes 0.999 to 1 s. Both are well inside what a person can
+notice. `tb_board_io` checks the two bounds at every phase of the tick.
+
+**Trade-off.** Debounce time is now known to within one tick (1 ms) instead of
+one clock. The keys and DIP switches are the only inputs that use it.
 
 ## 4. Edge cases and verification
 

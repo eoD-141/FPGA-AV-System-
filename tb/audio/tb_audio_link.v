@@ -10,7 +10,7 @@
 // udp_ip_rx hands port 5001 packets to audio_rx on its audio outputs. The
 // video stand-in uses every line 0..119, like line_scheduler.
 //
-// Video lines go out every 278 us (the real line_scheduler rate), so audio
+// Video lines go out every 140 us (the real line_scheduler rate, LINE_PERIOD_CLKS), so audio
 // shares the link with full video traffic. Board A's crystal is 100 ppm fast.
 // Self-checking: the mic model sends numbered samples and the DAC model
 // works out which number it hears, so every played sample is checked.
@@ -62,7 +62,7 @@ module tb_audio_link;
         .fifo_overflow(tx_overflow), .cnt_sent(cnt_sent)
     );
 
-    // ---- video stand-in: one line ready every 13,889 clocks, lines 0..119 ----
+    // ---- video stand-in: one line ready every LINE_PERIOD_CLKS (7,000) clocks, lines 0..119 ----
     reg  [13:0] v_tmr  = 0;
     reg         v_ready = 0;
     reg  [6:0]  v_line = 7'd0;

@@ -1,12 +1,13 @@
 // ============================================================================
 // tb_line_scheduler.v  --  1. udp_ip_tx is modelled by taking every line 30
 //                             clocks after line_ready: exactly 120 lines per
-//                             frame, 13 889 clocks apart, line numbers 0..119
+//                             frame, LINE_PERIOD_CLKS clocks apart, line numbers 0..119
 //                             in order, frame_id + 1 with one new_frame per frame.
 //                          2. line_taken never comes: late pulses every slot.
 // ============================================================================
 `timescale 1ns/1ps
 module tb_line_scheduler;
+    `include "project_params.vh"
     reg clk = 0;
     always #10 clk = ~clk;
     reg rst = 1, line_taken = 0, take_on = 1;
@@ -24,7 +25,7 @@ module tb_line_scheduler;
         cyc = cyc + 1;
         line_taken <= 0;
         if (line_ready && !ready_d) begin
-            if (last_rise >= 0 && cyc - last_rise != 13889) begin
+            if (last_rise >= 0 && cyc - last_rise != LINE_PERIOD_CLKS) begin
                 errors = errors + 1; $display("ERROR: lines %0d clocks apart", cyc - last_rise);
             end
             if (line_num !== exp_line[6:0] || frame_id !== exp_frame[15:0]) begin
@@ -50,9 +51,9 @@ module tb_line_scheduler;
         if (n_new != 3 || n_late != 0 || frame_id != 2) begin
             errors = errors + 1; $display("ERROR: new_frame=%0d late=%0d frame_id=%0d", n_new, n_late, frame_id);
         end
-        $display("  %0d lines, %0d frames started, 13889 clocks apart, late=%0d", n_lines, n_new, n_late);
+        $display("  %0d lines, %0d frames started, %0d clocks apart, late=%0d", n_lines, n_new, LINE_PERIOD_CLKS, n_late);
         take_on = 0; n_late = 0;
-        repeat (13889 * 5 + 10) @(posedge clk);
+        repeat (LINE_PERIOD_CLKS * 5 + 10) @(posedge clk);
         if (n_late < 4) begin errors = errors + 1; $display("ERROR: late pulsed %0d times without line_taken", n_late); end
         $display("  no line_taken for 5 slots -> late pulsed %0d times", n_late);
         $display("tb_line_scheduler: errors=%0d -> %s", errors, errors ? "FAIL" : "PASS");
