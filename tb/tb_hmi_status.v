@@ -40,7 +40,7 @@ module tb_hmi_status;
         .fb_overflow(ev[10]), .rx_fifo_sticky(ev[11]),
         .link_up(link), .link_clk_ok(lclk), .pll_locked(lock), .frame_id(16'hBEEF),
         .tput_x10(16'd90), .lat_avg_us(16'd31), .lat_min_us(16'd29), .lat_max_us(16'd35),
-        .sw_used(sw_used), .sw_phys_async(sw_phys), .key_async(key), .leds(leds),
+        .sw_used(sw_used), .sw_phys(sw_phys), .key_async(key), .leds(leds),
         .page_async(page), .probe(probe));
 
     integer errors = 0, i, k, off;

@@ -51,14 +51,15 @@
 // Eleven 32-bit counters, adders and saturation in logic used to cost about
 // 1 000 logic elements, a sixth of the EP4CE6.
 //
-// Snapshot: the PC toggles snap. On the clock the copy starts, every
-// pending count moves into a frozen copy (`frz`), so the snapshot holds the
-// counters exactly as they were at that clock edge. Then, one word per
-// clock, the 15 words go into a small RAM (a second M9K block); for a
-// counter word the adder adds its frozen events, and the result is written
-// back to the counter too. Events that arrive during the copy (16 clocks)
-// wait in `pend` and are added afterwards, so no event is lost. The levels
-// and readings (w0, w12-w14) are taken during the same 16 clocks (320 ns).
+// Snapshot: the PC toggles snap. Then, one word per clock, the 15 words go
+// into a small RAM (a second M9K block). A counter word is the counter with
+// its pending events added, the same step as the turn-by-turn update, and
+// the result is written back to the counter too, so no event is lost or
+// counted twice. Counter k is taken on clock k of the copy, so the counters
+// of one snapshot are up to 11 clocks (220 ns) apart. (Until 17 Dec 2026 a
+// frozen copy of all pending counts made them exact to one clock edge; that
+// cost about 55 registers and their logic.) The levels and readings (w0,
+// w12-w14) are taken during the same 16 clocks (320 ns).
 // The RAM is read with the synchronized page number; the probe register
 // {page, word} changes only after a page change or a snapshot, both
 // requested by the PC, which then waits milliseconds before reading.
@@ -98,7 +99,7 @@ module hmi_status #(
     input  wire [15:0] lat_min_us,
     input  wire [15:0] lat_max_us,
     input  wire [9:0]  sw_used,             // synchronized switches after the override
-    input  wire [9:0]  sw_phys_async,       // board switches (asynchronous)
+    input  wire [9:0]  sw_phys,             // board switches (board_io output, already in clk's domain)
     input  wire [1:0]  key_async,           // board keys (asynchronous)
     input  wire [9:0]  leds,
     input  wire [3:0]  page_async,          // PC page select (JTAG domain)
@@ -107,16 +108,13 @@ module hmi_status #(
     localparam [3:0] HMI_VERSION = 4'd2;      // 2: paged probe (RZ-EasyFPGA build)
     localparam       N_CNT       = 11;      // w1 .. w11
 
-    // ---- Synchronizers: snap bit, plus the board switches and keys for display
+    // ---- Synchronizers: snap bit and keys (sw_phys comes from board_io,
+    //      which runs on this clock, so it needs none)
     wire       snap_s;
-    wire [9:0] sw_phys;
     wire [1:0] key;
     sync_2ff u_s_snap (.clk(clk), .rst(rst), .d(snap_async), .q(snap_s));
     genvar g;
     generate
-        for (g = 0; g < 10; g = g + 1) begin : g_sw
-            sync_2ff u_s (.clk(clk), .rst(rst), .d(sw_phys_async[g]), .q(sw_phys[g]));
-        end
         for (g = 0; g < 2; g = g + 1) begin : g_key
             sync_2ff #(.RESET_VAL(1'b1)) u_s (.clk(clk), .rst(rst), .d(key_async[g]), .q(key[g]));
         end
@@ -142,15 +140,13 @@ module hmi_status #(
     // ---- Counter RAM (one M9K) and its one adder ----
     reg  [31:0] cnt [0:15];                  // words 0..10 used
     reg  [4:0]  pend [0:N_CNT-1];            // events not yet in cnt (<= 11 + 17: fits 5 bits)
-    reg  [4:0]  frz  [0:N_CNT-1];            // pending events at the snapshot edge
     reg  [N_CNT-1:0] stale = {N_CNT{1'b1}};  // 1 = cleared, the RAM word is old
     integer i;
     initial for (i = 0; i < 16; i = i + 1) cnt[i] = 32'd0;
-    initial for (i = 0; i < N_CNT; i = i + 1) begin pend[i] = 5'd0; frz[i] = 5'd0; end
+    initial for (i = 0; i < N_CNT; i = i + 1) pend[i] = 5'd0;
 
     reg  [31:0] q  = 32'd0;                  // read data, one clock after the address
     reg         b_v = 1'b0;                  // a counter word is in q this clock
-    reg         b_cp = 1'b0;                 // ... for the copy (else for the turn-by-turn service)
     reg  [3:0]  b_i = 4'd0;                  // ... which counter
     reg  [3:0]  sv  = 4'd0;                  // next counter to service
 
@@ -160,7 +156,7 @@ module hmi_status #(
     reg        w_v     = 1'b0;               // a snapshot word is written this clock
     reg  [3:0] w_n     = 4'd0;               // ... which word
 
-    wire [4:0]  add_n = b_cp ? frz[b_i] : (pend[b_i] + {4'd0, ev[b_i]});
+    wire [4:0]  add_n = pend[b_i] + {4'd0, ev[b_i]};
     wire [31:0] base  = stale[b_i] ? 32'd0 : q;
     wire [32:0] sum   = {1'b0, base} + {28'd0, add_n};
     wire [31:0] wd    = clearing ? 32'd0 : (sum[32] ? 32'hFFFF_FFFF : sum[31:0]);
@@ -183,7 +179,6 @@ module hmi_status #(
     integer j2;
     always @(posedge clk) begin
         b_v  <= rd_go;
-        b_cp <= cp_rd;
         b_i  <= rd_addr;
         if (rd_go && !cp_rd) sv <= (sv == N_CNT - 1) ? 4'd0 : sv + 4'd1;
         if (b_v) stale[b_i] <= 1'b0;
@@ -191,12 +186,7 @@ module hmi_status #(
         for (j2 = 0; j2 < N_CNT; j2 = j2 + 1) begin
             if (clearing) begin
                 pend[j2] <= 5'd0;
-                frz[j2]  <= 5'd0;
-            end else if (start) begin
-                // Everything up to this edge goes into the snapshot
-                frz[j2]  <= (b_v && !b_cp && b_i == j2) ? 5'd0 : pend[j2] + {4'd0, ev[j2]};
-                pend[j2] <= 5'd0;
-            end else if (b_v && !b_cp && b_i == j2) begin
+            end else if (b_v && b_i == j2) begin
                 pend[j2] <= 5'd0;                  // added by this clock's write (with ev)
             end else begin
                 pend[j2] <= pend[j2] + {4'd0, ev[j2]};

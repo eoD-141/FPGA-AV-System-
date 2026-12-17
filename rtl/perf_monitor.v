@@ -74,18 +74,25 @@ module perf_monitor (
     wire [SW-1:0] sum_n = sum + {{LAT_SAMPLES_LOG2{1'b0}}, lat_c};
     wire [LW-1:0] mn_n  = (lat_c < mn) ? lat_c : mn;
     wire [LW-1:0] mx_n  = (lat_c > mx) ? lat_c : mx;
-    // Two steps, for timing: on the 256th sample the sum, min and max
-    // are stored (end_*), and on the next clock they are converted to us. The
-    // add, the multiply and the compare in one clock were among the longest
-    // clk_sys paths in Quartus.
+    // On the 256th sample the sum, min and max are stored (end_*). Then one
+    // shared multiplier converts them to us, one per clock: avg, then min,
+    // then max (the end_* words move up one place each clock). Each output
+    // changes on its own clock, 2 clocks apart at most. One converter instead
+    // of three (17 Dec 2026 trim): 4 multiplier elements instead of 12.
     reg [LW-1:0] end_avg = {LW{1'b0}}, end_min = {LW{1'b0}}, end_max = {LW{1'b0}};
-    reg        end_v   = 1'b0;
+    reg [2:0]  cv = 3'd0;                         // one-hot: converting avg / min / max
+    wire [15:0] us = to_us(end_avg);
     always @(posedge clk) begin
-        end_v <= 1'b0;
         if (rst) begin
             sum <= {SW{1'b0}}; mn <= {LW{1'b1}}; mx <= {LW{1'b0}}; n <= 0; over <= 1'b0;
             lat_avg_us <= 16'd0; lat_min_us <= 16'd0; lat_max_us <= 16'd0;
+            cv <= 3'd0;
         end else begin
+            cv <= {cv[1:0], 1'b0};
+            if (cv[0]) lat_avg_us <= end_over ? 16'hFFFF : us;
+            if (cv[1]) lat_min_us <= us;
+            if (cv[2]) lat_max_us <= us;
+            if (cv[0] | cv[1]) begin end_avg <= end_min; end_min <= end_max; end
             if (latency_valid) begin
                 n <= n + 1'b1;
                 if (&n) begin                     // 256th sample: publish and restart
@@ -93,16 +100,11 @@ module perf_monitor (
                     end_min <= mn_n;
                     end_max <= mx_n;
                     end_over <= over_n;
-                    end_v   <= 1'b1;
+                    cv      <= 3'd1;
                     sum <= {SW{1'b0}}; mn <= {LW{1'b1}}; mx <= {LW{1'b0}}; over <= 1'b0;
                 end else begin
                     sum <= sum_n; mn <= mn_n; mx <= mx_n; over <= over_n;
                 end
-            end
-            if (end_v) begin
-                lat_avg_us <= end_over ? 16'hFFFF : to_us(end_avg);
-                lat_min_us <= to_us(end_min);
-                lat_max_us <= to_us(end_max);
             end
         end
     end
