@@ -129,6 +129,5 @@ Every switch and key above can also be set from a PC, and every counter read liv
 - [docs/STATUS.md](docs/STATUS.md): every module, its testbench and PASS line
 - [docs/AUDIO_MERGE.md](docs/AUDIO_MERGE.md): how audio was merged into the link
 - [docs/STRESS_TESTS.md](docs/STRESS_TESTS.md), [docs/REVIEW.md](docs/REVIEW.md): error and stress tests, design review
-- [docs/WAVE1_REVIEW.md](docs/WAVE1_REVIEW.md), [docs/CHANGES_wave1.md](docs/CHANGES_wave1.md): review of the wave 1 receive-side files and their hand-over note (DE10-Lite era)
 - [docs/cdc_and_fifo_usage.md](docs/cdc_and_fifo_usage.md), [docs/integration.md](docs/integration.md): clock crossings and the original integration guide
 - [hmi/README.md](hmi/README.md): PC dashboard
