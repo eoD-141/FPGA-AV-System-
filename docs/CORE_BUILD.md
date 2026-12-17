@@ -1,19 +1,21 @@
-# Core-only build: resources, timing and power (16 Dec 2026)
+# Core-only build: resources, timing and power (17 Dec 2026)
 
 The core-only build is the audio-video link with every auxiliary feature taken
 out. It is what the paper's resource figures describe: the data path itself,
 without the monitoring and test features that help during development.
 
-It uses 3,273 of the EP4CE6E22C8's 6,272 logic elements (52%) and meets timing
-on every clock. The full design (`av_system`) uses 5,294 (84%), so the
-auxiliary features cost 2,021 logic elements.
+It uses 3,241 of the EP4CE6E22C8's 6,272 logic elements (52%) and meets timing
+on every clock. The full design (`av_system`) uses 5,065 (81%), so the
+auxiliary features cost 1,824 logic elements.
 
 Where the numbers come from:
 
 - Quartus Prime 25.1std.0 Build 1129 (Lite), revision `av_core`, commit
-  7cb9e82 (branch `feat/core-only-build`), compiled on Eyad's PC on
-  16 Dec 2026: 0 errors, 0 critical warnings, 50 warnings.
-- The full-design figures are from commit fa7bfd7 (see
+  ac0526b (branch `feat/slim-round3`), compiled on Eyad's PC on
+  17 Dec 2026: 0 errors, 0 critical warnings, 50 warnings. The first core
+  build (7cb9e82, 16 Dec) used 3,273 LEs; the 17 Dec trim of `udp_ip_rx`
+  saved most of the difference.
+- The full-design figures are from the same commit (see
   [PERFORMANCE.md](PERFORMANCE.md)).
 - None of these figures has been measured on the boards.
 
@@ -49,69 +51,72 @@ on the full design.
 
 | Resource | Core build (av_core) | Full design (av_system) | Available |
 | --- | --- | --- | --- |
-| Logic elements | 3,273 (52%) | 5,294 (84%) | 6,272 |
-| Combinational functions | 2,781 (44%) | 4,702 (75%) | 6,272 |
-| Dedicated logic registers | 2,113 (34%) | 3,144 (50%) | 6,272 |
-| Total registers (incl. I/O) | 2,185 (33%) | | 6,684 |
+| Logic elements | 3,241 (52%) | 5,065 (81%) | 6,272 |
+| Combinational functions | 2,779 (44%) | 4,538 (72%) | 6,272 |
+| Dedicated logic registers | 2,090 (33%) | 3,067 (49%) | 6,272 |
+| Total registers (incl. I/O) | 2,162 | 3,139 | |
 | Memory bits | 61,504 (22%) | 62,528 (23%) | 276,480 |
 | M9K blocks | 12 (40%) | 14 (47%) | 30 |
-| 9-bit embedded multipliers | 2 (7%) | 14 (47%) | 30 |
+| 9-bit embedded multipliers | 2 (7%) | 6 (20%) | 30 |
 | PLLs | 1 (50%) | 1 | 2 |
 | User pins | 80 (87%) | 80 | 92 |
-| Global clocks | 7 | | 10 |
-| LABs | 252 | | 392 |
 
 The two 9-bit multiplier elements form one 18 x 18 multiplier in `audio_rx`
-(the 120-frame buffer-level average). The full design's other 12 are in
+(the 120-frame buffer-level average). The full design's other 4 are in
 `perf_monitor`.
 
 ## Resource use per block
 
 Logic cells from the Quartus Fitter's resource-use-by-entity table. The rows
-add up to 3,331, a little more than the 3,273 total, because Quartus counts a
+add up to 3,309, a little more than the 3,241 total, because Quartus counts a
 cell shared by two blocks in both.
 
-| Block | Logic cells | Registers | Memory bits | M9K |
-| --- | --- | --- | --- | --- |
-| `audio_rx` (jitter buffer, concealment, drift control, DAC) | 583 | 411 | 28,416 | 4 |
-| `udp_ip_tx` | 455 | 233 | | |
-| `frame_buffer_sdram` | 385 | 279 | 14,336 | 3 |
-| `udp_ip_rx` | 381 | 245 | 3,840 | 1 |
-| `audio_tx` (I2S mic, packetizer) | 246 | 215 | 9,984 | 2 |
-| `mac_rx` | 209 | | | |
-| `mac_tx` | 200 | | | |
-| `mii_tx` | 157 | | 4,608 | 1 |
-| `sdram_ctrl` | 140 | | | |
-| `video_source` | 129 | | | |
-| `board_io` | 102 | | | |
-| `mii_rx` | 100 | | 320 | 1 |
-| `top` (own logic: timestamp, LEDs, glue) | 88 | 64 | | |
-| `line_scheduler` | 52 | | | |
-| `link_arbiter` | 39 | | | |
-| `vga_timing` | 31 | | | |
-| `vga_dither` | 15 | | | |
-| `sync_2ff`, `reset_sync` | about 2 each | | | |
+| Block | Logic cells | Registers | M9K |
+| --- | --- | --- | --- |
+| `audio_rx` (jitter buffer, concealment, drift control, DAC) | 583 | 411 | 4 |
+| `udp_ip_tx` | 453 | 233 | |
+| `frame_buffer_sdram` | 387 | 279 | 3 |
+| `udp_ip_rx` | 356 | 222 | 1 |
+| `audio_tx` (I2S mic, packetizer) | 248 | 215 | 2 |
+| `mac_rx` | 209 | 113 | |
+| `mac_tx` | 199 | 64 | |
+| `mii_tx` | 159 | 124 | 1 |
+| `sdram_ctrl` | 136 | 90 | |
+| `video_source` | 129 | 34 | |
+| `mii_rx` | 106 | 81 | 1 |
+| `board_io` | 102 | 74 | |
+| `top` (own logic: timestamp, LEDs, glue) | 86 | 64 | |
+| `line_scheduler` | 52 | 41 | |
+| `link_arbiter` | 39 | 4 | |
+| `vga_timing` | 31 | 20 | |
+| `vga_dither` | 15 | 3 | |
+| 5 `reset_sync` | 10 | 10 | |
+| 4 `sync_2ff` | 9 | 8 | |
 
 Grouped: network stack (`udp_ip_tx`, `udp_ip_rx`, `mac_tx`, `mac_rx`,
-`mii_tx`, `mii_rx`, `link_arbiter`) 1,541; audio (`audio_tx`, `audio_rx`) 829;
+`mii_tx`, `mii_rx`, `link_arbiter`) 1,521; audio (`audio_tx`, `audio_rx`) 831;
 video and frame store (`video_source`, `line_scheduler`, `frame_buffer_sdram`,
-`sdram_ctrl`, `vga_timing`, `vga_dither`) 752.
+`sdram_ctrl`, `vga_timing`, `vga_dither`) 750.
 
 ## Clocks: Fmax and slack
 
 Slack in ns; total negative slack is 0 at every corner. Setup slack is at the
 slow 85C corner, hold slack is the worst at any corner (fast 0C).
 
-| Clock | Target (MHz) | Fmax, slow 85C (MHz) | Setup slack | Hold slack |
-| --- | --- | --- | --- | --- |
-| clk_sys (CLK_50 pin) | 50 | 76.93 | 7.002 | 0.141 |
-| clk_sdram, PLL c2 | 100 | 130.29 | 1.710 | 0.179 |
-| SDRAM clock pin (PLL c3) | 100 | I/O timing | 1.065 | 2.701 |
-| clk_eth_tx, PLL c0 | 25 | 110.68 | 30.965 | 0.187 |
-| clk_pix (VGA), PLL c1 | 25 | 146.95 | 33.195 | 0.187 |
-| clk_eth_rx (ETH_RX_CLK pin) | 25 | 79.23 (restricted 78.91) | 13.689 | 0.186 |
+| Clock | Target (MHz) | Fmax, slow 85C (MHz) | Fmax, slow 0C (MHz) | Setup slack | Hold slack |
+| --- | --- | --- | --- | --- | --- |
+| clk_sys (CLK_50 pin) | 50 | 73.00 | 77.01 | 6.301 | 0.147 |
+| clk_sdram, PLL c2 | 100 | 125.41 | 133.65 | 1.710 | 0.178 |
+| SDRAM clock pin (PLL c3) | 100 | I/O timing | I/O timing | 1.065 | 2.701 |
+| clk_eth_tx, PLL c0 | 25 | 127.65 | 136.72 | 32.166 | 0.186 |
+| clk_pix (VGA), PLL c1 | 25 | 147.65 | 157.33 | 33.227 | 0.187 |
+| clk_eth_rx (ETH_RX_CLK pin) | 25 | 79.23 (restricted 78.91) | 80.39 (restricted 78.49) | 13.689 | 0.184 |
 
-There is no JTAG clock in this build, because the dashboard is removed.
+There is no JTAG clock in this build, because the dashboard is removed. The
+worst clk_sys path is inside `mac_rx` (`crc` to `quiet`, 8 logic levels).
+`mac_rx` was not edited, and the first core build reached 76.93 MHz on this
+clock, so the difference probably comes from placement; I cannot confirm
+that.
 
 ## Power
 
@@ -120,12 +125,10 @@ ambient, confidence low. FPGA only, not the board.
 
 | | Core build | Full design |
 | --- | --- | --- |
-| Total | 158.69 mW | 169.55 mW |
-| Core dynamic | 43.79 mW | 56.96 mW |
-| Core static | 48.70 mW | 48.98 mW |
-| I/O | 66.19 mW | 63.61 mW |
-
-Junction temperature for the core build: 27.4C.
+| Total | 158.70 mW | 168.69 mW |
+| Core dynamic | 43.83 mW | 56.09 mW |
+| Core static | 48.71 mW | 48.94 mW |
+| I/O | 66.16 mW | 63.66 mW |
 
 ## Warnings worth knowing
 
