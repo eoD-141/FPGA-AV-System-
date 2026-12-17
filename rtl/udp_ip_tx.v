@@ -6,10 +6,8 @@
 //   IDLE     wait for line_ready. On it: pulse line_taken, latch line number,
 //            frame ID, timestamp and the four addresses, add 1 to the IP
 //            identification, and start reading pixels.
-//   PREPARE  1 clock: the checksum field = ~(ones' complement sum of the
-//            IPv4 header words), worked out in one step. Only ip_id and the
-//            addresses vary, so most of the sum is a constant. (Until
-//            17 Dec 2026 this took 11 clocks through ip_checksum.)
+//   PREPARE  10 clocks: the IPv4 header words go through ip_checksum.
+//            1 clock: the checksum field = ~sum.
 //   SEND     offsets 0..289. Offsets 0..49 come from a case on the byte
 //            counter. Offsets 50..289 are pixels: every 2 pixels become 3
 //            bytes {Ra,Ga} {Ba,Rb} {Gb,Bb} (pixel = {R,G,B}, 4 bits each).
@@ -84,16 +82,34 @@ module udp_ip_tx (
     // link is slower than the slots), so it must not be used for that.
     assign rd_line = l_line;
 
-    // ---- IPv4 header checksum (one clock) ----
-    // Ones' complement sum of the ten header words; the checksum field counts
-    // as 0. The constant words are added up at compile time.
-    localparam [19:0] CS_CONST = {4'd0, IP_VER_IHL, IP_TOS} + {4'd0, IP_TOTAL_LEN}
-                               + {4'd0, IP_FLAGS} + {4'd0, IP_TTL, IP_PROTO_UDP};
-    wire [19:0] cs_s20 = CS_CONST + {4'd0, ip_id}
-                       + {4'd0, l_srcip[31:16]} + {4'd0, l_srcip[15:0]}
-                       + {4'd0, l_dstip[31:16]} + {4'd0, l_dstip[15:0]};
-    wire [16:0] cs_f1  = {1'b0, cs_s20[15:0]} + {13'd0, cs_s20[19:16]};
-    wire [15:0] cs_sum = cs_f1[15:0] + {15'd0, cs_f1[16]};   // cannot carry again
+    // ---- IPv4 header checksum ----
+    reg  [3:0]  ps = 4'd0;                  // PREPARE step 0..10
+    reg  [15:0] cs_word;
+    wire [15:0] cs_sum;
+    always @(*) begin
+        case (ps)
+            4'd0:    cs_word = {IP_VER_IHL, IP_TOS};
+            4'd1:    cs_word = IP_TOTAL_LEN;
+            4'd2:    cs_word = ip_id;
+            4'd3:    cs_word = IP_FLAGS;
+            4'd4:    cs_word = {IP_TTL, IP_PROTO_UDP};
+            4'd5:    cs_word = 16'h0000;    // Checksum field counts as 0
+            4'd6:    cs_word = l_srcip[31:16];
+            4'd7:    cs_word = l_srcip[15:0];
+            4'd8:    cs_word = l_dstip[31:16];
+            4'd9:    cs_word = l_dstip[15:0];
+            default: cs_word = 16'h0000;
+        endcase
+    end
+
+    ip_checksum u_csum (
+        .clk  (clk),
+        .rst  (rst),
+        .clr  (state == S_PREP && ps == 4'd0),
+        .en   (state == S_PREP && ps <= 4'd9),
+        .word (cs_word),
+        .sum  (cs_sum)
+    );
 
     // ---- Header bytes, offsets 0..49 ----
     reg [8:0] cnt = 9'd0;                   // Offset of the next byte to send
@@ -260,14 +276,18 @@ module udp_ip_tx (
                         rd_d1      <= 1'b0;
                         rd_d2      <= 1'b0;
                         sub        <= 2'd0;
+                        ps         <= 4'd0;
                         state      <= S_PREP;
                     end
                 end
 
                 S_PREP: begin
-                    ip_csum <= ~cs_sum;
-                    cnt     <= 9'd0;
-                    state   <= S_SEND;
+                    ps <= ps + 4'd1;
+                    if (ps == 4'd10) begin
+                        ip_csum <= ~cs_sum;
+                        cnt     <= 9'd0;
+                        state   <= S_SEND;
+                    end
                 end
 
                 S_SEND: begin
