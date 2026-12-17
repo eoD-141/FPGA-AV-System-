@@ -229,7 +229,7 @@ module top #(
         .link_up(link_up), .link_clk_ok(link_clk_ok), .pll_locked(pll_locked), .frame_id(frame_id),
         .tput_x10(tput_x10), .lat_avg_us(lat_avg_us), .lat_min_us(lat_min_us), .lat_max_us(lat_max_us),
         .sw_used({role_b, loopback, test_pat, rate_sel, inject_en, disp_sel, src_sel}),
-        .sw_phys_async(sw_board), .key_async({~key_pressed[3], RESET_N}), .leds(LEDR),
+        .sw_phys(sw_board), .key_async({~key_pressed[3], RESET_N}), .leds(LEDR),
         .page_async(hmi_page), .probe(hmi_probe));
 
 `endif

@@ -125,6 +125,11 @@ so use DIP1 and DIP2 for the settings and leave DIP3 and DIP4 OFF.
   Third trim (16 Dec 2026): the audio playback rate control (`rx_playback`)
   uses 15-bit math and a 23-bit clock accumulator. The design now uses 5,294
   LEs (84%), and timing is still met at every corner.
+  Fourth trim (17 Dec 2026): `hmi_status` drops its own switch
+  synchronizers and snapshot freeze registers, `udp_ip_rx` commits lines
+  from its header registers, and `perf_monitor` shares one multiplier. The
+  design now uses 5,065 LEs (81%) and 6 multiplier elements, and timing is
+  still met at every corner. The core-only revision uses 3,241 LEs (52%).
   All figures, including the per-block table, are in [PERFORMANCE.md](PERFORMANCE.md).
 - The audio board tests (`quartus/audio_tests/`) are retargeted with wrapper
   tops in `rtl/test/rz_audio_tests.v`.

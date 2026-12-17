@@ -135,11 +135,11 @@ module udp_ip_rx (
     end
 
     // Handshake to the copy engine
+    // The copy starts the clock after eop. Line, frame ID and timestamp are
+    // read straight from r_line / r_frame / r_ts then: the next frame cannot
+    // overwrite them that soon (its header bytes come many clocks later).
     reg        cp_start = 1'b0;
     reg        cp_bank  = 1'b0;
-    reg [6:0]  cp_line  = 7'd0;
-    reg [15:0] cp_frame = 16'd0;
-    reg [31:0] cp_ts    = 32'd0;
     reg        cp_aud   = 1'b0;
     reg        cp_busy  = 1'b0;
 
@@ -224,9 +224,6 @@ module udp_ip_rx (
                         else if (!cp_busy) begin
                             cp_start <= 1'b1;
                             cp_bank  <= wbank;
-                            cp_line  <= r_line;
-                            cp_frame <= r_frame;
-                            cp_ts    <= r_ts;
                             cp_aud   <= r_aud;
                             wbank    <= ~wbank;               // next frame fills the other half
                         end
@@ -267,17 +264,17 @@ module udp_ip_rx (
                 cp_busy   <= 1'b1;
                 cx        <= 8'd0;
                 rd_v      <= 1'b0;
-                line_base <= ({8'd0, cp_line} << 7) + ({8'd0, cp_line} << 5);
+                line_base <= ({8'd0, r_line} << 7) + ({8'd0, r_line} << 5);
                 if (cp_aud) begin
-                    aud_seq <= cp_frame;                // held for the whole copy
+                    aud_seq <= r_frame;                // held for the whole copy
                 end else begin
-                    if (have_frame && cp_frame != cur_frame) frame_commit <= 1'b1;
-                    if (have_frame && cp_line != exp_line)   line_missing <= 1'b1;
-                    cur_frame  <= cp_frame;
+                    if (have_frame && r_frame != cur_frame) frame_commit <= 1'b1;
+                    if (have_frame && r_line != exp_line)    line_missing <= 1'b1;
+                    cur_frame  <= r_frame;
                     have_frame <= 1'b1;
-                    exp_line   <= (cp_line == V_LINES - 1) ? 7'd0 : cp_line + 7'd1;
+                    exp_line   <= (r_line == V_LINES - 1) ? 7'd0 : r_line + 7'd1;
                     frame_ok      <= 1'b1;
-                    latency       <= timestamp - cp_ts;
+                    latency       <= timestamp - r_ts;
                     latency_valid <= 1'b1;
                 end
             end else if (cp_busy) begin
