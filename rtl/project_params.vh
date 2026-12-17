@@ -60,7 +60,7 @@ localparam [15:0] UDP_LEN      = 16'd256;       // 8 (UDP) + 8 (video hdr) + 240
 localparam H_PIXELS   = 160;                    // Active video width sent over link
 localparam V_LINES    = 120;                    // Active video height (lines per frame)
 localparam COLOR_BITS = 12;                     // 4 bits Red + 4 bits Green + 4 bits Blue (RGB444)
-localparam STREAM_FPS = 30;                     // Target transmitted video frame rate
+localparam STREAM_FPS = 60;                     // Nominal sent frame rate: exactly 59.52 fps, the VGA refresh rate (LINE_PERIOD_CLKS)
 
 // ---- VGA 640x480 @ ~60 Hz Timing (Handbook Section 4.6) ----
 // Standard VESA 640x480 timing using a 25.000 MHz pixel clock (800 * 525 * 25 = 59.52 Hz).
@@ -117,13 +117,17 @@ localparam [31:0] CRC_CHECK    = 32'hCBF43926;  // CRC of ASCII "123456789": use
 localparam [31:0] CRC_RESIDUE  = 32'hDEBB20E3;  // Register value after data + correct FCS (not inverted)
 
 // ---- Video sending rate ----
-// 50 MHz / (30 frames/s * 120 lines) = 13,888.9 clk_sys cycles between lines (rounded up).
+// One line every 7,000 clk_sys cycles (140 us): 120 x 7,000 = 840,000 cycles
+// = 16.8 ms = one VGA frame (800 x 525 pixel clocks at 25 MHz). So the sender
+// makes exactly 59.52 frames/s, the display's own refresh rate, and every VGA
+// refresh can show a new picture. Until 17 Dec 2026 this was 13,889 (30 fps,
+// each picture shown twice). Video then uses about 17.9 Mbps of the cable.
 `ifdef SIM_LINE_CLKS
 localparam        LINE_PERIOD_CLKS = `SIM_LINE_CLKS;   // System simulation only (tb_top_loopback in SDRAM mode)
 `elsif SIM_FAST_LINES
 localparam        LINE_PERIOD_CLKS = 1_500;     // System simulation only: 9x faster frames (a frame needs ~1 260 clocks)
 `else
-localparam        LINE_PERIOD_CLKS = 13_889;    // Used by Andrew's line_scheduler
+localparam        LINE_PERIOD_CLKS = 7_000;     // Used by Andrew's line_scheduler
 `endif
 localparam        NUM_FRAME_BUFS   = 3;         // Triple buffering in frame_buffer_rx
 localparam        SDRAM_CLK_HZ     = 100_000_000; // SDRAM controller clock (PLL output c2)

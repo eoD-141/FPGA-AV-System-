@@ -9,8 +9,10 @@
 // Handshake on both sides: a byte moves when valid and ready are both 1.
 // out_sop is on the first preamble byte, out_eop on the last FCS byte. While
 // out_ready = 0 everything holds. If udp_ip_tx pauses (in_valid = 0) inside
-// DATA, out_valid is 0 for those clocks; mii_tx only starts a frame once its
-// eop is stored, so these gaps never reach the cable.
+// DATA, out_valid is 0 for those clocks. mii_tx starts a frame as soon as its
+// sop is stored (cut-through), so a pause longer than the bytes already in
+// its FIFO would reach the cable; udp_ip_tx makes no pause inside a frame,
+// and simulation stops with a FAIL line if mii_tx ever runs dry.
 // ============================================================================
 module mac_tx (
     input  wire       clk,                    // clk_sys

@@ -6,7 +6,7 @@
 //
 // DIP1 OFF (Board A, so the mic is on the audio pins), DIP2 ON (loopback),
 // source = colour bars. Compiled with SIM_FAST_LINES (a line every 1 500
-// clocks instead of 13 889) so whole video frames fit in a short simulation.
+// clocks instead of 7 000) so whole video frames fit in a short simulation.
 // The key debounce, long-press and display scan times are shortened with
 // defparam; everything else is the real design.
 //   Part 1: lines are sent, received and committed with no FCS, IP or UDP
@@ -45,7 +45,7 @@
 // geometry; it flags any timing or command-order violation) through
 // sdram_ctrl. Lines come every SIM_LINE_CLKS = 3 000 clocks there, because
 // the controller's close-page accesses (about 15 clk_sdram each) cannot keep
-// up with one line every 1 500 clocks; the real rate (13 889) leaves it
+// up with one line every 1 500 clocks; the real rate (7 000) leaves it
 // about 90 % idle.
 // ============================================================================
 `timescale 1ns/1ps

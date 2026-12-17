@@ -32,13 +32,13 @@ Audio and video share one link: the same MAC and IP addresses, UDP port 5000 for
 
 | Parameter | Value |
 |---|---|
-| Video | 160×120, 12-bit RGB, 30 fps |
+| Video | 160×120, 12-bit RGB, 59.52 fps (one new picture on every VGA refresh) |
 | Audio | 24-bit mono, 48.8 kHz (INMP441 mic in, PCM5102A DAC out), about 8 ms mic to speaker (calculated) |
 | Display | 640×480 VGA @ ~60 Hz (4× upscaled), 1 bit per colour with ordered dithering |
 | Link | 4-bit MII @ 25 MHz (100 Mbps), forwarded clock |
 | Frame | 294 bytes: Ethernet + IPv4 + UDP + 8-byte header + 240 bytes of pixels or audio + FCS |
-| Bandwidth | 10.6 Mbps on the wire (10.6% of the link): video 9.0 Mbps, audio 1.5 Mbps; the link tops out at 96 Mbps |
-| Latency | about 31 µs per video line, sender to receiver buffer (loopback simulation) |
+| Bandwidth | 19.5 Mbps on the wire (19.5% of the link): video 17.9 Mbps, audio 1.5 Mbps; the link tops out at 96 Mbps |
+| Latency | about 25 µs per video line, sender to receiver buffer (loopback simulation); the sender starts a frame on the cable before it is fully buffered (cut-through) |
 | Resources | 5,065 of 6,272 logic elements (81%), 14 of 30 M9K blocks, 6 of 30 9-bit multipliers; core-only build 3,241 (52%), 12 M9K, 2 multipliers |
 | Power | about 170 mW for the FPGA (Quartus estimate, low confidence, not measured) |
 | Clocks | 50 MHz system, 100 MHz SDRAM, 25 MHz link and VGA; every clock meets timing ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |

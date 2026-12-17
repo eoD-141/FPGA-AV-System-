@@ -18,7 +18,7 @@
 //   write FIFO with wr_buf = FILL. udp_ip_rx cannot wait, so a pixel that
 //   finds the FIFO full is dropped and counted on wr_overflow (one-clock
 //   pulse). With WR_FIFO_BITS = 8 (256 words) this does not happen: a line
-//   brings 160 pixels every 278 us, and the SDRAM takes them in about 24 us.
+//   brings 160 pixels every 140 us, and the SDRAM takes them in about 24 us.
 //
 // Reads: a two-line buffer (dpram_2clk, 512 x 12, written in clk_sys, read in
 //   clk_pix). Source line y is shown on VGA lines 4y .. 4y+3 from half y[0].

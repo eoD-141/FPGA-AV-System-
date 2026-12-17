@@ -1,6 +1,6 @@
 // ============================================================================
 // line_scheduler.v  --  Announces one line every LINE_PERIOD_CLKS clocks
-//                       (13 889 = 277.8 us): 120 lines per frame, 30 frames/s
+//                       (7 000 = 140 us): 120 lines per frame, 59.52 frames/s
 //                       (Andrew, Wave 1 row 7).
 //
 // On every wrap of the counter: line_ready = 1 with the next line number.

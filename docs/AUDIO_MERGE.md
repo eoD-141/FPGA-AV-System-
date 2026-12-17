@@ -38,7 +38,9 @@ No packing code changes.
 
 Rates: one audio packet every 1.64 ms, 25 us on the wire. A video line goes
 out every 278 us (`LINE_PERIOD_CLKS`), so audio always fits between two
-lines. Link load goes from about 9.0% to about 10.6%.
+lines. Link load goes from about 9.0% to about 10.6%. (Since 17 Dec 2026 a
+line goes out every 140 us, at 59.52 fps: about 17.9% for video and 19.5%
+in all, and audio still fits.)
 
 ## 2. What this pull request adds
 
