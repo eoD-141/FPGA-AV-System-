@@ -8,7 +8,7 @@ There is no soft processor, no PHY chip and no PC in the data path. Every protoc
 | Part | State |
 |---|---|
 | Video, Ethernet/UDP link, audio, PC dashboard | written and tested in simulation: 35 of 35 video and link checks pass (`bash scripts/run_all_tests.sh`), and so do the audio checks (`bash scripts/run_audio_tests.sh`) |
-| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 5,057 of 6,272 logic elements (81%); the core-only build (no monitoring, dashboard, error injector or preview) uses 3,271 (52%) |
+| Quartus build for the EP4CE6 | compiles with 0 errors, 0 critical warnings and timing met at every corner; 4,975 of 6,272 logic elements (79%); the core-only build (no monitoring, dashboard, error injector or preview) uses 3,203 (51%) |
 | Boards | not tested yet: run the `sdram_test` revision first, then `av_system` ([docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md), section 4) |
 
 Resource use, Fmax per clock, link bandwidth and latency are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md); the core-only build's figures are in [docs/CORE_BUILD.md](docs/CORE_BUILD.md). Per-module test results are in [docs/STATUS.md](docs/STATUS.md). Why the design is built the way it is (playback drift control, word lengths, trims, clocking) is in [docs/DESIGN_RATIONALE.md](docs/DESIGN_RATIONALE.md).
@@ -39,7 +39,7 @@ Audio and video share one link: the same MAC and IP addresses, UDP port 5000 for
 | Frame | 294 bytes: Ethernet + IPv4 + UDP + 8-byte header + 240 bytes of pixels or audio + FCS |
 | Bandwidth | 19.5 Mbps on the wire (19.5% of the link): video 17.9 Mbps, audio 1.5 Mbps; the link tops out at 96 Mbps |
 | Latency | about 25 µs per video line, sender to receiver buffer (loopback simulation); the sender starts a frame on the cable before it is fully buffered (cut-through) |
-| Resources | 5,057 of 6,272 logic elements (81%), 14 of 30 M9K blocks, 6 of 30 9-bit multipliers; core-only build 3,271 (52%), 12 M9K, 2 multipliers |
+| Resources | 4,975 of 6,272 logic elements (79%), 14 of 30 M9K blocks, 6 of 30 9-bit multipliers; core-only build 3,203 (51%), 12 M9K, 2 multipliers |
 | Power | about 170 mW for the FPGA (Quartus estimate, low confidence, not measured) |
 | Clocks | 50 MHz system, 100 MHz SDRAM, 25 MHz link and VGA; every clock meets timing ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | Target | Intel Cyclone IV E `EP4CE6E22C8` (RZ-EasyFPGA A2.2); ported from the DE10-Lite, see [docs/CYCLONE_IV_PORT.md](docs/CYCLONE_IV_PORT.md) |
