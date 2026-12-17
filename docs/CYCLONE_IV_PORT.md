@@ -130,6 +130,10 @@ so use DIP1 and DIP2 for the settings and leave DIP3 and DIP4 OFF.
   from its header registers, and `perf_monitor` shares one multiplier. The
   design now uses 5,065 LEs (81%) and 6 multiplier elements, and timing is
   still met at every corner. The core-only revision uses 3,241 LEs (52%).
+  Performance round (17 Dec 2026): 59.52 fps instead of 30 and a
+  cut-through start in `mii_tx` (line latency 31 to about 25 us), at the same
+  resource use: 5,057 LEs (81%) in the full design, 3,271 (52%) in the
+  core-only revision, same M9K, multipliers and pins.
   All figures, including the per-block table, are in [PERFORMANCE.md](PERFORMANCE.md).
 - The audio board tests (`quartus/audio_tests/`) are retargeted with wrapper
   tops in `rtl/test/rz_audio_tests.v`.

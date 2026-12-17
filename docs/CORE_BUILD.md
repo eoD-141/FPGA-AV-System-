@@ -4,17 +4,26 @@ The core-only build is the audio-video link with every auxiliary feature taken
 out. It is what the paper's resource figures describe: the data path itself,
 without the monitoring and test features that help during development.
 
-It uses 3,241 of the EP4CE6E22C8's 6,272 logic elements (52%) and meets timing
-on every clock. The full design (`av_system`) uses 5,065 (81%), so the
-auxiliary features cost 1,824 logic elements.
+It uses 3,271 of the EP4CE6E22C8's 6,272 logic elements (52%) and meets timing
+on every clock. The full design (`av_system`) uses 5,057 (81%), so the
+auxiliary features cost 1,786 logic elements. It sends 160 x 120 video at
+59.52 fps (19.5% of the link with audio), with about 25 us of line latency.
+
+On 17 Dec the frame rate went from 30 to 59.52 fps and `mii_tx` began
+sending each frame before it is fully buffered (`DESIGN_RATIONALE.md`, ADR 6
+and 7). In this revision the logic hardly changed: 2,783 combinational
+functions against 2,779 and 2,091 registers against 2,090. The logic-element
+count went from 3,241 to 3,271 because the fitter packed registers and
+look-up tables into fewer shared cells this time; memory, multipliers and
+pins are the same.
 
 Where the numbers come from:
 
 - Quartus Prime 25.1std.0 Build 1129 (Lite), revision `av_core`, commit
-  ac0526b (branch `feat/slim-round3`), compiled on Eyad's PC on
-  17 Dec 2026: 0 errors, 0 critical warnings, 50 warnings. The first core
-  build (7cb9e82, 16 Dec) used 3,273 LEs; the 17 Dec trim of `udp_ip_rx`
-  saved most of the difference.
+  1d2b965 (branch `feat/fps60-cut-through`), compiled on Eyad's PC on
+  17 Dec 2026: 0 errors, 0 critical warnings, 50 warnings (the same as
+  before). The 30 fps build ac0526b (PR 12) used 3,241 LEs, and the first
+  core build (7cb9e82, 16 Dec) 3,273.
 - The full-design figures are from the same commit (see
   [PERFORMANCE.md](PERFORMANCE.md)).
 - None of these figures has been measured on the boards.
@@ -51,10 +60,9 @@ on the full design.
 
 | Resource | Core build (av_core) | Full design (av_system) | Available |
 | --- | --- | --- | --- |
-| Logic elements | 3,241 (52%) | 5,065 (81%) | 6,272 |
-| Combinational functions | 2,779 (44%) | 4,538 (72%) | 6,272 |
-| Dedicated logic registers | 2,090 (33%) | 3,067 (49%) | 6,272 |
-| Total registers (incl. I/O) | 2,162 | 3,139 | |
+| Logic elements | 3,271 (52%) | 5,057 (81%) | 6,272 |
+| Combinational functions | 2,783 (44%) | 4,535 (72%) | 6,272 |
+| Dedicated logic registers | 2,091 (33%) | 3,067 (49%) | 6,272 |
 | Memory bits | 61,504 (22%) | 62,528 (23%) | 276,480 |
 | M9K blocks | 12 (40%) | 14 (47%) | 30 |
 | 9-bit embedded multipliers | 2 (7%) | 6 (20%) | 30 |
@@ -67,9 +75,11 @@ The two 9-bit multiplier elements form one 18 x 18 multiplier in `audio_rx`
 
 ## Resource use per block
 
-Logic cells from the Quartus Fitter's resource-use-by-entity table. The rows
-add up to 3,309, a little more than the 3,241 total, because Quartus counts a
-cell shared by two blocks in both.
+Logic cells from the Quartus Fitter's resource-use-by-entity table of the
+30 fps build ac0526b. The rows add up to 3,309, a little more than that
+build's 3,241 total, because Quartus counts a cell shared by two blocks in
+both. In build 1d2b965 the blocks the change touched read `mii_tx` 156,
+`line_scheduler` 52, `udp_ip_tx` 458 and `mac_tx` 199 logic cells.
 
 | Block | Logic cells | Registers | M9K |
 | --- | --- | --- | --- |
@@ -105,18 +115,17 @@ slow 85C corner, hold slack is the worst at any corner (fast 0C).
 
 | Clock | Target (MHz) | Fmax, slow 85C (MHz) | Fmax, slow 0C (MHz) | Setup slack | Hold slack |
 | --- | --- | --- | --- | --- | --- |
-| clk_sys (CLK_50 pin) | 50 | 73.00 | 77.01 | 6.301 | 0.147 |
-| clk_sdram, PLL c2 | 100 | 125.41 | 133.65 | 1.710 | 0.178 |
+| clk_sys (CLK_50 pin) | 50 | 73.53 | 78.14 | 6.401 | 0.133 |
+| clk_sdram, PLL c2 | 100 | 134.16 | 143.58 | 1.710 | 0.185 |
 | SDRAM clock pin (PLL c3) | 100 | I/O timing | I/O timing | 1.065 | 2.701 |
-| clk_eth_tx, PLL c0 | 25 | 127.65 | 136.72 | 32.166 | 0.186 |
-| clk_pix (VGA), PLL c1 | 25 | 147.65 | 157.33 | 33.227 | 0.187 |
-| clk_eth_rx (ETH_RX_CLK pin) | 25 | 79.23 (restricted 78.91) | 80.39 (restricted 78.49) | 13.689 | 0.184 |
+| clk_eth_tx, PLL c0 | 25 | 110.58 | 117.51 | 30.957 | 0.186 |
+| clk_pix (VGA), PLL c1 | 25 | 142.05 | 150.38 | 32.960 | 0.187 |
+| clk_eth_rx (ETH_RX_CLK pin) | 25 | 79.23 (restricted 78.91) | 80.39 (restricted 78.49) | 13.689 | 0.185 |
 
-There is no JTAG clock in this build, because the dashboard is removed. The
-worst clk_sys path is inside `mac_rx` (`crc` to `quiet`, 8 logic levels).
-`mac_rx` was not edited, and the first core build reached 76.93 MHz on this
-clock, so the difference probably comes from placement; I cannot confirm
-that.
+Build 1d2b965. There is no JTAG clock in this build, because the dashboard is
+removed. The worst clk_sys path runs from the `mii_rx` FIFO RAM to
+`mac_rx`'s `quiet` counter. In the 30 fps build ac0526b clk_sys reached
+73.00 / 77.01 MHz, and in the first core build 76.93 MHz.
 
 ## Power
 
@@ -125,10 +134,13 @@ ambient, confidence low. FPGA only, not the board.
 
 | | Core build | Full design |
 | --- | --- | --- |
-| Total | 158.70 mW | 168.69 mW |
-| Core dynamic | 43.83 mW | 56.09 mW |
-| Core static | 48.71 mW | 48.94 mW |
-| I/O | 66.16 mW | 63.66 mW |
+| Total | 159.27 mW (158.70 at 30 fps) | 168.99 mW (168.69 at 30 fps) |
+| Core dynamic | 44.41 mW | 56.40 mW |
+| Core static | 48.70 mW | 48.95 mW |
+| I/O | 66.16 mW | 63.64 mW |
+
+The default toggle rates do not follow the frame rate, so these estimates do
+not show what doubling the frame rate costs in power.
 
 ## Warnings worth knowing
 
