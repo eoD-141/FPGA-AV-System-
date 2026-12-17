@@ -15,9 +15,9 @@
 //   net 3  KEY3 press: next video source      (was SW1-0)
 //          (bars, gradient, square, flat grey: the stored image no longer
 //          fits in the EP4CE6's memory)
-//   net 4  KEY4 short press (released within LONG_CLKS): next display page
+//   net 4  KEY4 short press (released within about 1 s): next display page
 //          (G good frames, E errors, t Mbps, L latency; was SW3-2)
-//          KEY4 held LONG_CLKS (1 s) or longer: clear the counters while it
+//          KEY4 held LONG_TICKS ticks (1 s) or longer: clear the counters while it
 //          stays down (was KEY1), and no page change on release.
 //   Keep DIP3 and DIP4 OFF: ON would hold KEY3/KEY4 down (KEY4 would then
 //   clear the counters all the time).
@@ -25,26 +25,46 @@
 // the PC dashboard sets them (its switch override, rtl/hmi_status.v).
 //
 // Every net is synchronized (sync_2ff) and debounced: a new level is taken
-// only after it has been stable for DEB_CLKS clocks (20 ms), so contact
-// bounce and short glitches never count as a press.
+// only after it has been stable for DEB_TICKS ticks of a shared 1 ms tick
+// (TICK_CLKS clocks), so contact bounce and short glitches never count as a
+// press. A level stable for less than (DEB_TICKS - 1) ticks (20 ms) is
+// never taken; one stable for DEB_TICKS ticks (21 ms) or more always is.
+// Until 17 Dec 2026 each net had its own 20-bit clock counter, and KEY4 a
+// 26-bit one; counting shared ticks needs 5- and 10-bit counters instead
+// (about 60 fewer registers, docs/DESIGN_RATIONALE.md ADR 8).
 //
 // sw_board = {role_b, loopback, 1'b0 (SW7), 2'b00 (SW6-5), 1'b0 (SW4),
 //             disp_sel, src_sel}: the same bit positions as the DE10-Lite's
 // SW[9:0], so top.v applies the PC override exactly as before.
 // ============================================================================
 module board_io #(
-    parameter DEB_CLKS  = 1_000_000,          // 20 ms at 50 MHz
-    parameter LONG_CLKS = 50_000_000          // 1 s at 50 MHz
+    parameter TICK_CLKS  = 50_000,            // 1 ms at 50 MHz
+    parameter DEB_TICKS  = 21,                // 20-21 ms
+    parameter LONG_TICKS = 1_000              // 0.999-1 s
 ) (
     input  wire       clk,
     input  wire       rst,
     input  wire [3:0] key_n,                  // pins, asynchronous, 0 = pressed / ON
     output wire [9:0] sw_board,
-    output wire       clear_n,                // 0 while KEY4 has been held >= LONG_CLKS
+    output wire       clear_n,                // 0 while KEY4 has been held >= LONG_TICKS ticks
     output wire [3:0] pressed                 // debounced, 1 = pressed / ON (for the PC dashboard)
 );
-    localparam DW = (DEB_CLKS  > 1) ? $clog2(DEB_CLKS + 1)  : 1;
-    localparam LW = (LONG_CLKS > 1) ? $clog2(LONG_CLKS + 1) : 1;
+    localparam TW = (TICK_CLKS  > 1) ? $clog2(TICK_CLKS)      : 1;
+    localparam DW = (DEB_TICKS  > 1) ? $clog2(DEB_TICKS + 1)  : 1;
+    localparam LW = (LONG_TICKS > 1) ? $clog2(LONG_TICKS + 1) : 1;
+
+    // ---- Shared tick: one clock in every TICK_CLKS ----
+    reg [TW-1:0] pre  = {TW{1'b0}};
+    reg          tick = 1'b0;
+    always @(posedge clk) begin
+        if (rst) begin
+            pre  <= {TW{1'b0}};
+            tick <= 1'b0;
+        end else begin
+            tick <= (pre == TICK_CLKS - 1);
+            pre  <= (pre == TICK_CLKS - 1) ? {TW{1'b0}} : pre + 1'b1;
+        end
+    end
 
     // ---- Synchronize and debounce each net ----
     // Right after reset the synchronized level is taken as it is (after the
@@ -70,11 +90,13 @@ module board_io #(
                     d   <= ~k_s[g];                            // first real sample after reset
                 end else if (~k_s[g] == d) begin
                     cnt <= {DW{1'b0}};                         // no change pending
-                end else if (cnt == DEB_CLKS - 1) begin
-                    cnt <= {DW{1'b0}};
-                    d   <= ~k_s[g];                            // stable long enough: take it
-                end else begin
-                    cnt <= cnt + 1'b1;
+                end else if (tick) begin
+                    if (cnt == DEB_TICKS - 1) begin
+                        cnt <= {DW{1'b0}};
+                        d   <= ~k_s[g];                        // stable long enough: take it
+                    end else begin
+                        cnt <= cnt + 1'b1;
+                    end
                 end
             end
             assign db[g] = d;
@@ -96,8 +118,10 @@ module board_io #(
             if (boot == 2'd3) begin              // a key already down at reset is not a press
                 if (db[2] && !db_d[2]) src_sel <= src_sel + 2'd1;           // KEY3 press
                 if (db[3]) begin
-                    if (held == LONG_CLKS - 1) long_k4 <= 1'b1;
-                    else if (!long_k4)         held <= held + 1'b1;
+                    if (tick) begin
+                        if (held == LONG_TICKS - 1) long_k4 <= 1'b1;
+                        else if (!long_k4)          held <= held + 1'b1;
+                    end
                 end else begin
                     if (db_d[3] && !long_k4) disp_sel <= disp_sel + 2'd1;   // KEY4 short press, on release
                     held    <= {LW{1'b0}};

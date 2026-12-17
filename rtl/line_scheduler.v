@@ -22,14 +22,15 @@ module line_scheduler (
 );
     `include "project_params.vh"
 
-    reg [13:0] cnt     = 14'd0;
+    localparam CW = $clog2(LINE_PERIOD_CLKS);  // 13 bits for 7,000
+    reg [CW-1:0] cnt   = {CW{1'b0}};
     reg        started = 1'b0;               // The first slot has been announced
 
     always @(posedge clk_sys) begin
         new_frame <= 1'b0;
         late      <= 1'b0;
         if (rst) begin
-            cnt        <= 14'd0;
+            cnt        <= {CW{1'b0}};
             started    <= 1'b0;
             line_ready <= 1'b0;
             line_num   <= 7'd0;
@@ -38,7 +39,7 @@ module line_scheduler (
             if (line_taken) line_ready <= 1'b0;
 
             if (cnt == LINE_PERIOD_CLKS - 1) begin
-                cnt        <= 14'd0;
+                cnt        <= {CW{1'b0}};
                 line_ready <= 1'b1;
                 if (line_ready && !line_taken) late <= 1'b1;
                 if (!started) begin
@@ -54,7 +55,7 @@ module line_scheduler (
                     line_num  <= line_num + 7'd1;
                 end
             end else begin
-                cnt <= cnt + 14'd1;
+                cnt <= cnt + 1'b1;
             end
         end
     end

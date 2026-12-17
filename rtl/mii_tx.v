@@ -5,13 +5,14 @@
 // 1. Bytes from error_injector (clk_sys) enter a 512 x 10 DCFIFO as
 //    {eop, sop, byte}. in_ready = !wrfull.
 // 2. Cut-through: a frame starts as soon as its first byte (sop) is in the
-//    FIFO. Every sop written flips a toggle, which crosses to clk_eth_tx
-//    through sync_2ff (cdc_and_fifo_usage.md, pattern 3) and adds 1 to
-//    "frames waiting". This is safe because the writer is much faster than
+//    FIFO. Frames are written back to back, so when the sender is idle the
+//    FIFO head is always a sop byte, and "FIFO not empty" (the DCFIFO's own
+//    synchronized flag) is all it needs to start. This is safe because the writer is much faster than
 //    the cable: udp_ip_tx and mac_tx give one byte per clk_sys (50 MB/s) with
 //    no pauses inside a frame, and the cable takes one byte every 80 ns
 //    (12.5 MB/s). Until 17 Dec 2026 a frame waited for its eop (store and
-//    forward), which added about 6 us to every line (docs/DESIGN_RATIONALE.md,
+//    forward), counted by a toggle through sync_2ff and a 5-bit "frames
+//    waiting" counter, which added about 6 us to every line (docs/DESIGN_RATIONALE.md,
 //    ADR 6). In simulation, a byte that is missing mid-frame stops the run
 //    with a FAIL line.
 // 3. Each byte: low nibble on one clk_eth_tx cycle, high nibble on the next,
@@ -49,12 +50,6 @@ module mii_tx (
     wire       wr = in_valid && !wrfull;
     assign in_ready = !wrfull;
 
-    reg sop_tog = 1'b0;                       // Flips once per frame started in the FIFO
-    always @(posedge clk_sys) begin
-        if (rst)               sop_tog <= 1'b0;
-        else if (wr && in_sop) sop_tog <= ~sop_tog;
-    end
-
     // ---------------- FIFO ----------------
     wire [9:0] q;
     wire       rdempty;
@@ -66,32 +61,22 @@ module mii_tx (
     );
 
     // ---------------- Read side (clk_eth_tx) ----------------
-    wire sop_tog_s;
-    sync_2ff #(.RESET_VAL(1'b0)) u_sync_sop (.clk(clk_eth_tx), .rst(rst_tx), .d(sop_tog), .q(sop_tog_s));
-    reg  sop_tog_d = 1'b0;
-    wire frame_in = sop_tog_s ^ sop_tog_d;    // One pulse per frame whose first byte is stored
-
     localparam S_IDLE = 2'd0, S_LOW = 2'd1, S_HIGH = 2'd2, S_GAP = 2'd3;
     reg [1:0] state  = S_IDLE;
-    reg [4:0] waiting = 5'd0;                 // Frames begun in the FIFO, not yet started on the cable
     reg [5:0] gap    = 6'd0;
     reg       active = 1'b0;                  // Registered copy of (state != S_IDLE) for tx_active
-    wire      start  = (state == S_IDLE) && (waiting != 5'd0) && !rdempty;
+    wire      start  = (state == S_IDLE) && !rdempty;   // Head byte is a sop (see 2.)
 
     always @(*) rdreq = (state == S_HIGH) && !rdempty;   // Pop after the high nibble
 
     always @(posedge clk_eth_tx) begin
         if (rst_tx) begin
             state     <= S_IDLE;
-            waiting   <= 5'd0;
-            sop_tog_d <= 1'b0;
             eth_tx_en <= 1'b0;
             eth_txd   <= 4'd0;
             active    <= 1'b0;
         end else begin
-            sop_tog_d <= sop_tog_s;
             active    <= (state != S_IDLE) || start;
-            waiting   <= waiting + {4'd0, frame_in} - {4'd0, start};
 
             case (state)
                 S_IDLE: begin
@@ -125,11 +110,14 @@ module mii_tx (
     end
 
 `ifdef SIMULATION
-    // Cut-through check: the byte at the FIFO head must be there whenever a
-    // nibble of it is sent.
+    // Cut-through checks: the byte at the FIFO head must be there whenever a
+    // nibble of it is sent, and a frame must start on a sop byte.
     always @(posedge clk_eth_tx)
         if (!rst_tx && (state == S_LOW || state == S_HIGH) && rdempty) begin
             $display("FAIL: mii_tx underrun (FIFO empty in the middle of a frame) at %0t", $time);
+            $finish;
+        end else if (!rst_tx && start && !q[8]) begin
+            $display("FAIL: mii_tx started a frame on a byte that is not sop at %0t", $time);
             $finish;
         end
 `endif

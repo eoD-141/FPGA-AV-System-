@@ -320,19 +320,21 @@ is the frame on the cable.
 - (a) Keep store and forward.
 - (b) Start once a fixed number of bytes is in the FIFO. That needs the
   DCFIFO's `rdusedw` count and a comparator.
-- (c) Start as soon as the first byte (sop) is in the FIFO, using the toggle
-  that used to mark eop.
+- (c) Start as soon as the FIFO is not empty. Frames are written back to
+  back, so when `mii_tx` is idle the FIFO head is always a sop byte.
 
 **Decision: (c).** The writer is far faster than the cable. `udp_ip_tx` and
 `mac_tx` give one byte per `clk_sys` clock (50 MB/s) with no pause inside a
 frame, and the cable takes one byte every 80 ns (12.5 MB/s). By the time the
 sop toggle has crossed `sync_2ff` and the FIFO shows not empty, several bytes
 are already stored, and the lead grows by about 3 bytes for every byte sent.
-The change is a rename of the toggle's source from `in_eop` to `in_sop`, so it
-adds no logic.
+The DCFIFO's own synchronized `rdempty` flag is all the start needs, so the
+eop toggle, its `sync_2ff` and the 5-bit "frames waiting" counter are gone:
+the change removes logic instead of adding it.
 
 **Verification.** In simulation `mii_tx` stops the run with a FAIL line if the
-FIFO is empty while it sends a frame. No testbench hit it, including
+FIFO is empty while it sends a frame, or if a frame starts on a byte that is
+not a sop. No testbench hit it, including
 `tb_top_loopback_overload` (a line every 1,250 clocks, the cable full) and
 `tb_top_two_boards`. Loopback latency went from 31 µs to 25 µs
 (`tb_top_loopback`) and 24 µs (`tb_top_loopback_sdram`).
@@ -364,6 +366,32 @@ A side effect: the preview of the own source (`preview.v`) already stepped
 once per VGA frame, so it now moves at the same speed as the sent video. The
 moving square moves twice as fast as before (2 pixels per frame at 59.52
 frames/s).
+
+### ADR 8: Key debounce on a shared 1 ms tick (`board_io.v`)
+
+**Context.** The 30 logic elements (0.9%) that the 59.52 fps build added to
+the core-only revision (3,241 to 3,271) came from how the fitter packed
+cells, not from new logic (2,779 to 2,783 combinational functions). Eyad's
+rule is that a performance change must not raise resource use, so the
+margin had to come from real logic, not from fitter settings, which move the
+count by tens of LEs from build to build either way. `board_io` gave each of
+its four key nets a 20-bit clock counter (20 ms at 50 MHz) and KEY4 a 26-bit
+long-press counter (1 s): 106 counter bits for four buttons.
+
+**Alternatives.**
+- (a) Keep the clock counters.
+- (b) One 16-bit prescaler makes a 1 ms tick, each net counts ticks in a
+  5-bit counter, and the long press counts ticks in 10 bits: 51 counter bits.
+- (c) Fitter settings or seeds. Rejected: they do not change the logic, and
+  the next unrelated edit can undo the gain.
+
+**Decision: (b).** Debounce becomes "stable for 21 ticks", so a level stable
+for less than 20 ms is never taken and one stable for 21 ms or more always
+is; the long press takes 0.999 to 1 s. Both are well inside what a person can
+notice. `tb_board_io` checks the two bounds at every phase of the tick.
+
+**Trade-off.** Debounce time is now known to within one tick (1 ms) instead of
+one clock. The keys and DIP switches are the only inputs that use it.
 
 ## 4. Edge cases and verification
 
