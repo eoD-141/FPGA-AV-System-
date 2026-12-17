@@ -407,6 +407,8 @@ one clock. The keys and DIP switches are the only inputs that use it.
 | Damaged frames reaching the screen | `mac_rx`, `udp_ip_rx` | store-and-forward: commit only on `frame_good` and a passing IP/UDP check | `tb_rx_stress`: 1,500 frames with 17 kinds of damage, outcomes compared with a software model; seeds 2–6 add 10,000 more (`docs/STRESS_TESTS.md`) |
 | Tearing | triple frame buffer | FILL / READY / SHOW roles, switch in vertical blanking | `tb_fb_stress` (39 pictures, each a single colour) |
 | Sender falling behind | `line_scheduler`, `link_arbiter` | `late` pulse, the line is skipped, the picture stays correct | `tb_top_loopback_overload` (failed on the old code, bug 2) |
+| Transmit FIFO running dry mid-frame | `mii_tx` (cut-through start, ADR 6) | the writer gives 50 MB/s against the cable's 12.5 MB/s and never pauses inside a frame | a simulation-only check in `mii_tx` stops any run with a FAIL line on an underrun or a start on a non-sop byte; no run hits it, including `tb_top_loopback_overload` and `tb_top_two_boards` |
+| Key bounce taken as presses | `board_io` (1 ms tick debounce, ADR 8) | a level must stay for 21 ticks before it is taken | `tb_board_io` parts 4 and 5: glitches, 20 bouncy presses, and both debounce bounds at every phase of the tick |
 | Audio packet loss | `audio_pkt_sink` | gaps of 1–2 packets filled with the neighbouring packet; a backwards jump is a restart | `tb_audio_pkt_sink` (1/2/5 missing, broken, wrap, reset, overflow), `tb_audio_link` |
 
 All tests run with `bash scripts/run_all_tests.sh`, which also runs

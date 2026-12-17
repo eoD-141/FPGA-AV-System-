@@ -51,8 +51,8 @@ undone, is in [DESIGN_RATIONALE.md](DESIGN_RATIONALE.md).
 
 1,297 logic elements are free, up from 329 before the trims (6,272 - 4,975).
 Since 15 Dec the design has lost 968 logic elements (16%) and 8 multiplier
-elements. Quartus reports 0 errors, 0 critical warnings and 38 warnings (the
-same messages as the ac0526b build).
+elements. Quartus reports 0 errors, 0 critical warnings and 38 warnings, the same
+count as the ac0526b build.
 
 What the trims changed:
 
