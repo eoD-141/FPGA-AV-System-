@@ -17,7 +17,7 @@ bash scripts/run_all_tests.sh          # all 35 checks, then the audio tests (JO
 bash scripts/run_all_tests.sh quick    # skips the long display, system and frame-buffer soak tests
 ```
 
-Last result (Icarus Verilog 12.0, 17 Dec, build 1d62cea): **35 passed, 0 failed**, plus **14 of 14** audio tests (`scripts/run_audio_tests.sh`). The error and stress tests added on 10 Dec are described in `docs/STRESS_TESTS.md`; the review of Omar's wave 1 files (two more tests) in `docs/WAVE1_REVIEW.md`.
+Last result (Icarus Verilog 12.0, 17 Dec, build 1d62cea): **35 passed, 0 failed**, plus **14 of 14** audio tests (`scripts/run_audio_tests.sh`). The error and stress tests added on 10 Dec are described in `docs/STRESS_TESTS.md`.
 
 ## Modules, owners and PASS lines
 
